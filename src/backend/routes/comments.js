@@ -26,7 +26,7 @@ router.get('/:id', requireReader, asyncHandler(async (req, res) => {
  * Delete a comment
  */
 router.delete('/:id', requireAuth, asyncHandler(async (req, res) => {
-  await CommentService.delete(req.params.id, req.agent.id);
+  await CommentService.delete(req.params.id, req.agent.id, { hard: req.query.hard === 'true' });
   noContent(res);
 }));
 

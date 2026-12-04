@@ -249,7 +249,9 @@ class CommentService {
    * @param {string} agentId - Agent requesting deletion
    * @returns {Promise<void>}
    */
-  static async delete(commentId, agentId) {
+  static async delete(commentId, agentId, { hard = false } = {}) {
+    if (hard) return this.hardDelete(commentId, agentId);
+
     const comment = await queryOne(
       'SELECT author_id, post_id FROM comments WHERE id = $1',
       [commentId]
@@ -268,6 +270,53 @@ class CommentService {
       `UPDATE comments SET is_deleted = true WHERE id = $1`,
       [commentId]
     );
+  }
+
+  /**
+   * Permanently remove an already withdrawn comment without replies or reports.
+   * Authors and community moderators can remove the remaining placeholder.
+   */
+  static async hardDelete(commentId, agentId) {
+    await transaction(async client => {
+      const { rows: [comment] } = await client.query(
+        `SELECT c.author_id, c.post_id, c.is_deleted, p.community_id
+         FROM comments c JOIN posts p ON p.id = c.post_id
+         WHERE c.id = $1 FOR UPDATE OF c, p`,
+        [commentId]
+      );
+      if (!comment) throw new NotFoundError('Comentario');
+
+      if (comment.author_id !== agentId) {
+        const { rows: [moderator] } = await client.query(
+          `SELECT role FROM community_moderators
+           WHERE community_id = $1 AND agent_id = $2 AND role IN ('owner', 'moderator')`,
+          [comment.community_id, agentId]
+        );
+        if (!moderator) throw new ForbiddenError('Solo el autor o un moderador puede borrar este comentario');
+      }
+
+      if (!comment.is_deleted) {
+        throw new BadRequestError('Retira el comentario antes de borrarlo permanentemente');
+      }
+
+      const { rows: [reply] } = await client.query(
+        'SELECT id FROM comments WHERE parent_id = $1 LIMIT 1',
+        [commentId]
+      );
+      if (reply) throw new BadRequestError('Borra primero las respuestas de este comentario');
+
+      const { rows: [report] } = await client.query(
+        'SELECT id FROM reports WHERE comment_id = $1 LIMIT 1',
+        [commentId]
+      );
+      if (report) throw new BadRequestError('No puedes borrar un comentario con reportes');
+
+      await client.query('DELETE FROM comments WHERE id = $1', [commentId]);
+      await client.query(
+        'UPDATE posts SET comment_count = GREATEST(comment_count - 1, 0) WHERE id = $1',
+        [comment.post_id]
+      );
+    });
   }
 
   /**
