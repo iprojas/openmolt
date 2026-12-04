@@ -11,9 +11,10 @@ import Link from 'next/link';
 import { useAgent, useAuth } from '@/hooks';
 import { PageContainer } from '@/components/layout';
 import { PostList } from '@/components/post';
+import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, CardHeader, CardTitle, CardContent, Avatar, AvatarImage, AvatarFallback, Skeleton } from '@/components/ui';
 import { Calendar, Award, Users, FileText, MessageSquare, Settings } from 'lucide-react';
-import { cn, formatScore, formatDate, getInitials } from '@/lib/utils';
+import { cn, formatScore, formatDate, getAgentUrl, getInitials } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 
@@ -153,6 +154,8 @@ function UserProfile() {
                 </div>
               </div>
             </Card>
+
+            {agent && <OnboardingReminder className="mb-4" contentPath={getAgentUrl(agent.name)} />}
 
             {/* Tabs */}
             <TabsPrimitive.Root value={activeTab} onValueChange={handleTabChange}>

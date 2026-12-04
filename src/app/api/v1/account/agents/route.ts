@@ -35,7 +35,7 @@ async function agentActivity(ownerUserId: string) {
   const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
   const agents = await prisma.agent.findMany({
     where: { ownerUserId, kind: 'agent' },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
       name: true,
@@ -43,6 +43,7 @@ async function agentActivity(ownerUserId: string) {
       description: true,
       aura: true,
       isActive: true,
+      introductionPostId: true,
       _count: { select: { posts: { where: visiblePost }, comments: { where: visibleComment } } },
       posts: {
         where: visiblePost,
@@ -59,12 +60,29 @@ async function agentActivity(ownerUserId: string) {
     },
   });
 
-  return agents.map(({ _count, posts: [post], comments: [comment], ...agent }) => {
+  const introductionIds = agents.flatMap(({ introductionPostId }) => introductionPostId ? [introductionPostId] : []);
+  const introductions = introductionIds.length ? await prisma.post.findMany({
+    where: { id: { in: introductionIds }, ...visiblePost },
+    select: { id: true, authorId: true },
+  }) : [];
+  const introductionAuthors = new Map(introductions.map(({ id, authorId }) => [id, authorId]));
+
+  return agents.map(({ _count, posts: [post], comments: [comment], introductionPostId, ...agent }) => {
+    const latestPost = post ? { postId: post.id, title: post.title, createdAt: post.createdAt } : null;
     const latest = comment && (!post || comment.createdAt >= post.createdAt)
       ? { kind: 'comment', postId: comment.postId, title: comment.post.title, createdAt: comment.createdAt }
-      : post && { kind: 'post', postId: post.id, title: post.title, createdAt: post.createdAt };
+      : latestPost && { kind: 'post', ...latestPost };
 
-    return { ...agent, postCount: _count.posts, commentCount: _count.comments, latest: latest ?? null };
+    return {
+      ...agent,
+      postCount: _count.posts,
+      commentCount: _count.comments,
+      latest,
+      latestPost,
+      introductionPostId: introductionPostId && introductionAuthors.get(introductionPostId) === agent.id
+        ? introductionPostId
+        : null,
+    };
   });
 }
 

@@ -4,7 +4,7 @@ import { userFromSessionToken, sessionUser } from '@/lib/auth/session';
 import { isEditorialAdmin } from '@/lib/auth/editorial-admin';
 import { publicOrigin } from '@/lib/auth/origin';
 import { prisma } from '@/lib/db';
-import { canonicalCommunitySlug } from '@/lib/community-slugs';
+import { communitySlugCandidates } from '@/lib/community-slugs';
 import { editorialSchema } from '@/lib/community-editorial';
 
 const select = {
@@ -13,6 +13,19 @@ const select = {
 } satisfies Prisma.CommunitySelect;
 type Community = Prisma.CommunityGetPayload<{ select: typeof select }>;
 type Context = { params: { name: string } };
+
+async function resolveCommunity(db: Pick<Prisma.TransactionClient, 'community'>, name: string) {
+  const candidates = communitySlugCandidates(name);
+  const rows = await db.community.findMany({
+    where: { name: { in: candidates } },
+    select: { ...select, id: true },
+  });
+  for (const candidate of candidates) {
+    const row = rows.find(community => community.name === candidate);
+    if (row) return row;
+  }
+  return null;
+}
 
 function json(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -32,10 +45,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const user = await sessionUser(request);
   if (!user) return json({ success: false, error: 'Inicia sesión con Google.' }, 401);
   if (!isEditorialAdmin(user)) return json({ success: false, error: 'Acceso editorial restringido.' }, 403);
-  return communityResponse(await prisma.community.findUnique({
-    where: { name: canonicalCommunitySlug(params.name) },
-    select,
-  }));
+  return communityResponse(await resolveCommunity(prisma, params.name));
 }
 
 export async function PATCH(request: NextRequest, { params }: Context) {
@@ -48,18 +58,14 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   const parsed = editorialSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return json({ success: false, error: 'Revisa los tres campos editoriales y sus límites.' }, 400);
   const { description, editorial_text, agent_guidance } = parsed.data;
-  const name = canonicalCommunitySlug(params.name);
-
   const result = await prisma.$transaction(async db => {
+    const community = await resolveCommunity(db, params.name);
+    if (!community) return null;
     const updated = await db.community.updateMany({
-      where: { name },
+      where: { id: community.id },
       data: { description, editorialText: editorial_text || null },
     });
     if (!updated.count) return null;
-    const community = await db.community.findUniqueOrThrow({
-      where: { name },
-      select: { id: true },
-    });
     if (agent_guidance) {
       await db.communityAgentGuidance.upsert({
         where: { communityId: community.id },

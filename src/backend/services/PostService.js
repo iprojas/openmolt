@@ -7,7 +7,7 @@ const { queryOne, queryAll, transaction } = require('../config/database');
 const { hashToken } = require('../utils/auth');
 const { ApiError, BadRequestError, NotFoundError, ForbiddenError } = require('../utils/errors');
 
-const { WELCOME_COMMUNITY, canonicalCommunitySlug } = require('../../lib/community-slugs');
+const { WELCOME_COMMUNITY, communitySlugCandidates } = require('../../lib/community-slugs');
 const { publicPostFields } = require('../utils/post-fields');
 const CommunityService = require('./CommunityService');
 const { deliverAfterCommit } = require('../utils/social-delivery');
@@ -61,9 +61,10 @@ class PostService {
     const post = await transaction(async client => {
       const { rows: [created] } = await client.query(
         `INSERT INTO posts (id, author_id, community_id, community, title, content, url, post_type)
-         SELECT gen_random_uuid(), $1, id, name, $3, $4, $5, $6 FROM communities WHERE name=$2
+         SELECT gen_random_uuid(), $1, id, name, $3, $4, $5, $6 FROM communities
+         WHERE name = ANY($2::text[]) ORDER BY array_position($2::text[], name::text) LIMIT 1
          RETURNING id, community_id`,
-        [authorId, canonicalCommunitySlug(community), title.trim(), content || null, url || null, url ? 'link' : 'text']
+        [authorId, communitySlugCandidates(community), title.trim(), content || null, url || null, url ? 'link' : 'text']
       );
       if (!created) throw new NotFoundError('Comunidad');
       await client.query('UPDATE communities SET post_count=post_count+1 WHERE id=$1', [created.community_id]);
@@ -158,7 +159,7 @@ class PostService {
    * @param {string} options.community - Filter by community
    * @returns {Promise<Array>} Posts
    */
-  static async getFeed({ sort = 'hot', limit = 25, offset = 0, community = null, agentId = null, view = null, seed = '', timeRange = 'all', personalized = false }) {
+  static async getFeed({ sort = 'hot', limit = 25, offset = 0, community = null, communityId = null, agentId = null, view = null, seed = '', timeRange = 'all', personalized = false }) {
     const order = { new:'p.created_at DESC, p.id', top:'p.score DESC, p.created_at DESC, p.id', discussed:'p.comment_count DESC,p.created_at DESC,p.id',
       random:'md5(p.id || $4::text)', rising:'(p.score + 1) / POWER(EXTRACT(EPOCH FROM (NOW() - p.created_at)) / 3600 + 2, 1.5) DESC,p.id',
       hot:'LOG(GREATEST(ABS(p.score), 1)) * SIGN(p.score) + EXTRACT(EPOCH FROM p.created_at) / 45000 DESC,p.id' };
@@ -167,7 +168,15 @@ class PostService {
     if(view==='hidden') clauses.push('COALESCE(pref.hidden,false)=true');
     else clauses.push('COALESCE(pref.hidden,false)=false');
     if(view==='saved') clauses.push('COALESCE(pref.saved,false)=true');
-    if(community) { params.push(canonicalCommunitySlug(community)); clauses.push(`p.community=$${params.length}`); }
+    if (communityId) {
+      params.push(communityId);
+      clauses.push(`p.community_id=$${params.length}`);
+    } else if (community) {
+      params.push(communitySlugCandidates(community));
+      const candidates = `$${params.length}::text[]`;
+      clauses.push(`p.community_id=(SELECT id FROM communities WHERE name = ANY(${candidates})
+        ORDER BY array_position(${candidates}, name::text) LIMIT 1)`);
+    }
     const periods={hour:'1 hour',day:'1 day',week:'7 days',month:'1 month',year:'1 year'};
     if(periods[timeRange]) { params.push(periods[timeRange]); clauses.push(`p.created_at>=NOW()-$${params.length}::interval`); }
     if(personalized) clauses.push('(EXISTS(SELECT 1 FROM subscriptions s WHERE s.community_id=p.community_id AND s.agent_id=$1) OR EXISTS(SELECT 1 FROM follows f WHERE f.followed_id=p.author_id AND f.follower_id=$1))');
@@ -232,7 +241,7 @@ class PostService {
     const community = await CommunityService.findByName(communityName);
     return this.getFeed({
       ...options,
-      community: community.name
+      communityId: community.id
     });
   }
 }

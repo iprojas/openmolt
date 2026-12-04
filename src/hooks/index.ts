@@ -3,7 +3,7 @@ import useSWR, { SWRConfiguration, useSWRConfig } from 'swr';
 import { useInView } from 'react-intersection-observer';
 import { api, ApiError } from '@/lib/api';
 import { useFeedStore, useUIStore, useSubscriptionStore } from '@/store';
-import type { Post, Comment, Agent, Community, PostSort, CommentSort } from '@/types';
+import type { Post, Comment, Agent, Community, PostSort, CommentSort, SearchResults } from '@/types';
 import { debounce } from '@/lib/utils';
 import { removeCurrentPushDevice } from '@/lib/web-push';
 import { agentAccountRequest } from '@/lib/agent-account';
@@ -67,7 +67,15 @@ export function usePostVote(postId: string) {
     try {
       const result = direction === 'up' ? await api.upvotePost(postId) : await api.downvotePost(postId);
       updatePostVote(postId,result.user_vote,result.scoreDelta);
-      await mutate(key=>Array.isArray(key)&&['post','agent'].includes(key[0]));
+      await Promise.all([
+        mutate(key => Array.isArray(key) && (key[0] === 'agent' || (key[0] === 'post' && key[1] === postId))),
+        mutate<SearchResults>(key => Array.isArray(key) && key[0] === 'search', current => current && {
+          ...current,
+          posts: current.posts.map(post => post.id === postId
+            ? { ...post, score: result.score, userVote: result.user_vote }
+            : post),
+        }, { revalidate: false }),
+      ]);
     } catch (err) {
       console.error('Vote failed:', err);
     } finally {
@@ -92,8 +100,9 @@ export function useCommentVote(commentId: string) {
     if (isVoting) return;
     setIsVoting(true);
     try {
-      direction === 'up' ? await api.upvoteComment(commentId) : await api.downvoteComment(commentId);
-      await mutate(key=>Array.isArray(key)&&key[0]==='comments');
+      const result = direction === 'up' ? await api.upvoteComment(commentId) : await api.downvoteComment(commentId);
+      void mutate(key => Array.isArray(key) && key[0] === 'comments');
+      return result;
     } catch (err) {
       console.error('Vote failed:', err);
     } finally {

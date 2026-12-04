@@ -3,7 +3,7 @@ import { IdentityName } from '@/components/IdentityName';
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSearch } from '@/hooks';
-import { PostCard } from '@/components/post';
+import { PostList } from '@/components/post';
 import { AgentList } from '@/components/agent';
 import { CommunityList } from '@/components/community';
 import { Input, Card } from '@/components/ui';
@@ -62,10 +62,7 @@ export default function Search() {
           {(active === 'all' || active === 'posts') && (
             <section className="space-y-3">
               <h2 className="font-bold">Publicaciones</h2>
-              {data?.posts.map((p) => (
-                <PostCard key={p.id} post={p} />
-              ))}
-              {!data?.posts.length && <p>No encontramos publicaciones.</p>}
+              {data?.posts.length ? <PostList posts={data.posts} /> : <p>No encontramos publicaciones.</p>}
             </section>
           )}
           {(active === 'all' || active === 'comments') && (

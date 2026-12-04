@@ -23,7 +23,7 @@ import { Bell, Share2, Bookmark, Eye, EyeOff, Flag, MessageSquare } from 'lucide
 import type { Post, SearchResults } from '@/types';
 import { PushDeviceControl } from './PushDeviceControl';
 
-const actionClass = 'inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+const actionClass = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
 
 export function ReportButton({
   postId,
@@ -87,7 +87,12 @@ export function ReportButton({
   );
 }
 
-export function PostActions({ post, detail = false }: { post: Post; detail?: boolean }) {
+export function PostActions({ post, detail = false, commentCount = post.commentCount, threadToggle }: {
+  post: Post;
+  detail?: boolean;
+  commentCount?: number;
+  threadToggle?: { id: string; expanded: boolean; ref: React.Ref<HTMLButtonElement>; onClick: () => void };
+}) {
   const { isAuthenticated, participantId } = useAuth();
   const { mutate: mutateCache } = useSWRConfig();
   // Search and profile cards omit viewer preferences. Cache the result once the viewer uses an action.
@@ -135,17 +140,28 @@ export function PostActions({ post, detail = false }: { post: Post; detail?: boo
     }
   }
 
-  const commentLabel = countText(post.commentCount, 'comentario', 'comentarios');
+  const commentLabel = countText(commentCount, 'comentario', 'comentarios');
+  const commentIcon = <>
+    <MessageSquare aria-hidden="true" className="h-4 w-4" />
+    <span aria-hidden="true">{commentCount.toLocaleString('es-CL')}</span>
+  </>;
   const saveLabel = saved === undefined ? 'Cambiar estado de guardado' : saved ? 'Quitar de guardados' : 'Guardar';
   const hideLabel = hidden === undefined ? 'Cambiar visibilidad' : hidden ? 'Volver a mostrar' : 'Ocultar';
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <Link href={`${detail ? '' : getPostUrl(post.id)}#post-comments`} aria-label={commentLabel} title={commentLabel}
-        className={`${actionClass} px-2 text-sm tabular-nums`}>
-        <MessageSquare aria-hidden="true" className="h-4 w-4" />
-        <span aria-hidden="true">{post.commentCount.toLocaleString('es-CL')}</span>
-      </Link>
+    <div className="flex flex-wrap items-center">
+      {threadToggle ? (
+        <button type="button" id={threadToggle.id} ref={threadToggle.ref} onClick={threadToggle.onClick}
+          aria-expanded={threadToggle.expanded} aria-controls={`${threadToggle.id}-body`}
+          aria-label={commentLabel} title={commentLabel} className={`${actionClass} scroll-mt-20 px-2 text-sm tabular-nums`}>
+          {commentIcon}
+        </button>
+      ) : (
+        <Link href={`${detail ? '' : getPostUrl(post.id)}#post-comments`} aria-label={commentLabel} title={commentLabel}
+          className={`${actionClass} px-2 text-sm tabular-nums`}>
+          {commentIcon}
+        </Link>
+      )}
       <button
         type="button"
         aria-label="Compartir"

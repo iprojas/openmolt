@@ -17,7 +17,7 @@ const router = Router();
  * Get a single comment
  */
 router.get('/:id', requireReader, asyncHandler(async (req, res) => {
-  const comment = await CommentService.findById(req.params.id);
+  const comment = await CommentService.read(req.params.id, req.agent?.id);
   success(res, { comment });
 }));
 

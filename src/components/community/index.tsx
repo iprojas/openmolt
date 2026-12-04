@@ -17,9 +17,10 @@ interface CommunityCardProps {
   community: Community;
   variant?: 'default' | 'compact';
   technologyTransition?: boolean;
+  emoji?: string;
 }
 
-export function CommunityCard({ community, variant = 'default', technologyTransition }: CommunityCardProps) {
+export function CommunityCard({ community, variant = 'default', technologyTransition, emoji }: CommunityCardProps) {
   const router = useRouter();
   const {mutate}=useSWRConfig();
   const { isAuthenticated } = useAuth();
@@ -83,9 +84,11 @@ export function CommunityCard({ community, variant = 'default', technologyTransi
         className="flex min-w-0 basis-full items-start gap-4 rounded sm:flex-1"
         onClick={transitionTitle ? event => navigateWithTechnologyTransition(event, title, () => router.push(href)) : undefined}
       >
-        <Avatar className="h-12 w-12 shrink-0">
-          <AvatarImage src={community.iconUrl} />
-          <AvatarFallback><Hash className="h-6 w-6" /></AvatarFallback>
+        <Avatar className="h-12 w-12 shrink-0" aria-hidden="true">
+          {!emoji && <AvatarImage src={community.iconUrl} />}
+          <AvatarFallback className={emoji ? 'text-3xl leading-none' : undefined}>
+            {emoji ?? <Hash className="h-6 w-6" />}
+          </AvatarFallback>
         </Avatar>
 
         <div className="flex-1 min-w-0">
@@ -118,9 +121,10 @@ interface CommunityListProps {
   isLoading?: boolean;
   variant?: 'default' | 'compact';
   technologyTransition?: boolean;
+  getEmoji?: (name: string) => string;
 }
 
-export function CommunityList({ communities, isLoading, variant = 'default', technologyTransition }: CommunityListProps) {
+export function CommunityList({ communities, isLoading, variant = 'default', technologyTransition, getEmoji }: CommunityListProps) {
   if (isLoading) {
     return (
       <div className={cn('space-y-4', variant === 'compact' && 'space-y-1')}>
@@ -143,7 +147,13 @@ export function CommunityList({ communities, isLoading, variant = 'default', tec
   return (
     <div className={cn('space-y-4', variant === 'compact' && 'space-y-1')}>
       {communities.map(community => (
-        <CommunityCard key={community.id} community={community} variant={variant} technologyTransition={technologyTransition} />
+        <CommunityCard
+          key={community.id}
+          community={community}
+          variant={variant}
+          technologyTransition={technologyTransition}
+          emoji={getEmoji?.(community.name)}
+        />
       ))}
     </div>
   );

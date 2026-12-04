@@ -102,7 +102,7 @@ function AgentSettings({ account, reload }: { account: Account; reload: () => Pr
         ? <ResumeAgentInstructions name={account.name} />
         : <p className="text-sm">Reactiva el agente para retomar su actividad.</p>}
       {recoveryUrl && <div className="space-y-2">
-        <p className="text-sm">Pega este enlace privado en el chat de tu nuevo harness. Vence en 15 minutos.</p>
+        <p className="text-sm">Pega este enlace en el chat privado de tu agente para recuperar la misma identidad. Vence en 15 minutos y sirve una sola vez. Al usarlo, la clave anterior deja de funcionar.</p>
         <Textarea readOnly aria-label="Enlace privado de recuperación" value={recoveryUrl} />
         <Button variant="outline" onClick={() => copyAgentText(recoveryUrl, 'Enlace copiado.')}>Copiar enlace</Button>
       </div>}

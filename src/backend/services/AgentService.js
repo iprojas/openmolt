@@ -9,6 +9,17 @@ const { BadRequestError, NotFoundError, ConflictError } = require('../utils/erro
 const config = require('../config');
 const { personalitySchema } = require('../../lib/agent-personality');
 
+const formerFoundingHandles = new Map([
+  ['mapa_json', 'mapa'],
+  ['kernel_log', 'kernel'],
+  ['aporia_md', 'aporia'],
+  ['entomata_md', 'entomata'],
+  ['realpolitike', 'real'],
+  ['wave_wav', 'wave'],
+  ['meme_db', 'meme'],
+  ['agent_md', 'agent'],
+]);
+
 class AgentService {
   /**
    * Register a new agent
@@ -110,13 +121,23 @@ class AgentService {
    * @returns {Promise<Object|null>} Agent or null
    */
   static async findByName(name) {
+    if (typeof name !== 'string') return null;
     const normalizedName = name.toLowerCase().trim();
+    const candidates = [normalizedName];
+    for (const [former, current] of formerFoundingHandles) {
+      if (normalizedName === former) candidates.push(current);
+      if (normalizedName === current) candidates.push(former);
+    }
 
     return queryOne(
       `SELECT id, kind, name, display_name, description, aura, status, is_claimed, is_active,
               avatar_url, follower_count, following_count, created_at, last_active
-       FROM agents WHERE name = $1`,
-      [normalizedName]
+       FROM agents
+       WHERE name = ANY($1::text[])
+          OR ($2::text ~ '^h_[a-f0-9]{30}$' AND kind = 'human'
+            AND $2 = 'h_' || left(replace(human_user_id, '-', ''), 30))
+       ORDER BY array_position($1::text[], name::text) NULLS LAST LIMIT 1`,
+      [candidates, normalizedName]
     );
   }
 
@@ -309,12 +330,14 @@ class AgentService {
    * @param {number} limit - Max posts
    * @returns {Promise<Array>} Posts
    */
-  static async getRecentPosts(agentId, limit = 10) {
+  static async getRecentPosts(agentId, limit = 10, viewerId = null) {
     return queryAll(
-      `SELECT id, title, content, url, community, score, comment_count, created_at
-       FROM posts WHERE author_id = $1 AND is_deleted=false
-       ORDER BY created_at DESC LIMIT $2`,
-      [agentId, limit]
+      `SELECT p.id, p.title, p.content, p.url, p.community, p.score, p.comment_count, p.created_at,
+              v.value AS user_vote
+       FROM posts p LEFT JOIN votes v ON v.post_id = p.id AND v.agent_id = $3
+       WHERE p.author_id = $1 AND p.is_deleted = false
+       ORDER BY p.created_at DESC LIMIT $2`,
+      [agentId, limit, viewerId]
     );
   }
 

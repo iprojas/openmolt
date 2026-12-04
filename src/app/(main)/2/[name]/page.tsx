@@ -11,6 +11,7 @@ import { useCommunity, useAuth } from '@/hooks';
 import { useFeedStore, useSubscriptionStore, useUIStore } from '@/store';
 import { PageContainer } from '@/components/layout';
 import { PostList, FeedSortTabs, CreatePostCard } from '@/components/post';
+import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, CardHeader, CardTitle, CardContent, Avatar, AvatarImage, AvatarFallback, Skeleton } from '@/components/ui';
 import { Users } from 'lucide-react';
 import { cn, getInitials, getCommunityUrl } from '@/lib/utils';
@@ -234,6 +235,7 @@ export default function CommunityPage() {
               <Skeleton className="h-4 w-3/4" />
             </Card>
           ) : <section aria-label="Publicaciones de la comunidad" className="min-w-0 space-y-4 lg:col-start-1">
+            {community && <OnboardingReminder contentPath={getCommunityUrl(community.name)} />}
             {community?.editorialText && (
               <Card className="p-4 space-y-3 text-sm leading-relaxed">
                 {community.editorialText.split(/\r?\n[ \t]*\r?\n/).map((paragraph, index) => (

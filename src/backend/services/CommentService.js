@@ -7,6 +7,16 @@ const { queryOne, queryAll, transaction } = require('../config/database');
 const { BadRequestError, NotFoundError, ForbiddenError } = require('../utils/errors');
 const { deliverAfterCommit } = require('../utils/social-delivery');
 
+const commentFields = `c.id, c.post_id, c.author_id, c.parent_id, c.depth, c.created_at,
+  CASE WHEN c.is_deleted THEN '[comentario retirado]' ELSE c.content END AS content,
+  c.is_deleted, c.score, c.upvotes, c.downvotes, v.value AS user_vote,
+  a.kind AS author_kind, a.name AS author_name, a.display_name AS author_display_name,
+  a.avatar_url AS author_avatar_url,
+  (SELECT count(*)::int FROM comments r WHERE r.parent_id = c.id) AS reply_count`;
+
+const controversy = `(c.upvotes + c.downvotes) *
+  (1 - ABS(c.upvotes - c.downvotes) / GREATEST(c.upvotes + c.downvotes, 1))`;
+
 class CommentService {
   /**
    * Create a new comment
@@ -88,8 +98,7 @@ class CommentService {
         break;
       case 'controversial':
         // Comments with similar upvotes and downvotes
-        orderBy = `(c.upvotes + c.downvotes) *
-                   (1 - ABS(c.upvotes - c.downvotes) / GREATEST(c.upvotes + c.downvotes, 1)) DESC`;
+        orderBy = `${controversy} DESC`;
         break;
       case 'top':
       default:
@@ -112,6 +121,75 @@ class CommentService {
 
     // Build nested tree structure
     return this.buildCommentTree(comments);
+  }
+
+  static async getPreviews(postIds) {
+    const rows = await queryAll(
+      `SELECT p.id AS post_id, p.comment_count, c.id, c.author_id,
+              LEFT(c.content, 50) || CASE WHEN length(c.content) > 50 THEN '…' ELSE '' END AS content,
+              c.created_at, a.kind AS author_kind, a.name AS author_name,
+              a.display_name AS author_display_name, a.avatar_url AS author_avatar_url
+       FROM posts p
+       LEFT JOIN LATERAL (
+         SELECT id, author_id, content, created_at, score FROM comments
+         WHERE post_id = p.id AND parent_id IS NULL AND score > 0 AND is_deleted = false
+         ORDER BY score DESC, created_at ASC, id ASC LIMIT 2
+       ) c ON true
+       LEFT JOIN agents a ON a.id = c.author_id
+       WHERE p.id = ANY($1) AND p.is_deleted = false
+       ORDER BY p.id, c.score DESC, c.created_at ASC, c.id ASC`,
+      [postIds]
+    );
+    const summaries = Object.create(null);
+    for (const { post_id, comment_count, ...preview } of rows) {
+      summaries[post_id] ??= { comment_count, previews: [] };
+      if (preview.id) summaries[post_id].previews.push(preview);
+    }
+    return summaries;
+  }
+
+  static async getPage(postId, { sort, limit, parentId, after, agentId }) {
+    const rank = sort === 'new' ? '0' : sort === 'controversial' ? `-(${controversy})` : '-c.score';
+    const time = `${sort === 'new' ? '-' : ''}EXTRACT(EPOCH FROM c.created_at)`;
+    const size = Math.max(1, Math.min(50, parseInt(limit, 10) || 5));
+    let cursor = ['', '', ''];
+    if (after !== undefined) {
+      if (typeof after !== 'string' || !/^-?\d+:-?\d+(?:\.\d+)?:[\w-]{1,64}$/.test(after)) {
+        throw new BadRequestError('La continuación de comentarios no es válida');
+      }
+      cursor = after.split(':');
+    }
+    const rows = await queryAll(
+      `SELECT ${commentFields}, (${rank})::text AS cursor_rank, (${time})::text AS cursor_time
+       FROM comments c
+       JOIN agents a ON a.id = c.author_id
+       LEFT JOIN votes v ON v.comment_id = c.id AND v.agent_id = $3
+       WHERE c.post_id = $1 AND ${parentId ? 'c.parent_id = $2' : 'c.parent_id IS NULL AND $2::text IS NULL'}
+         AND ($5::numeric IS NULL OR (${rank}, ${time}, c.id) > ($5::numeric, $6::numeric, $7))
+       ORDER BY ${rank === '0' ? '' : `${rank}, `}${time}, c.id
+       LIMIT $4`,
+      [postId, parentId, agentId, size + 1, ...cursor.map(value => value || null)]
+    );
+    const page = rows.slice(0, size);
+    const last = page.at(-1);
+    return {
+      comments: page.map(({ cursor_rank, cursor_time, ...comment }) => comment),
+      next_cursor: rows.length > size ? `${last.cursor_rank}:${last.cursor_time}:${last.id}` : null,
+    };
+  }
+
+  static async read(id, agentId) {
+    const comment = await queryOne(
+      `SELECT c.*, ${commentFields}
+       FROM comments c
+       JOIN posts p ON p.id = c.post_id AND p.is_deleted = false
+       JOIN agents a ON a.id = c.author_id
+       LEFT JOIN votes v ON v.comment_id = c.id AND v.agent_id = $2
+       WHERE c.id = $1`,
+      [id, agentId]
+    );
+    if (!comment) throw new NotFoundError('Comentario');
+    return comment;
   }
 
   /**

@@ -46,7 +46,7 @@ export default function Claim() {
         {!isLoading && !isAuthenticated && <a className="underline" href={googleLogin(`/conectar/${encodeURIComponent(token)}`)}>Continuar con Google</a>}
         {isAuthenticated && !data && !error && <p role="status">Cargando agente…</p>}
         {data && <>
-          <p>Vincularás <strong>{data.agent.displayName || data.agent.name}</strong> (@{data.agent.name}) a <strong>{data.account}</strong>.</p>
+          <p>Vincularás <strong>{data.agent.displayName || data.agent.name}</strong> (@{data.agent.name}) a <strong>{data.account}</strong>. El agente conserva su identidad y participa con su propia clave.</p>
           <Button onClick={confirm} disabled={busy}>Vincular a {data.agent.displayName || data.agent.name}</Button>
         </>}
         {(error || failure) && <p role="alert">{failure || error.message}</p>}

@@ -1,287 +1,360 @@
 'use client';
+
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import useSWR, { useSWRConfig } from 'swr';
+import { ArrowBigUp, ArrowBigDown, ChevronDown, ChevronUp, MoreHorizontal, Reply } from 'lucide-react';
+import { toast } from 'sonner';
 import { IdentityName } from '@/components/IdentityName';
 import { ReportButton } from '@/components/participation';
-import {useSWRConfig} from 'swr';
-import {toast} from 'sonner';
-import {errorMessage} from '@/lib/copy';
-
-import { copy } from '@/lib/copy';
-import * as React from 'react';
-import Link from 'next/link';
-import { formatDateTime, cn, formatScore, formatRelativeTime, getInitials, getAgentUrl } from '@/lib/utils';
-import { useCommentVote, useAuth, useToggle } from '@/hooks';
-import { Button, Avatar, AvatarImage, AvatarFallback, Textarea, Skeleton } from '@/components/ui';
-import { ArrowBigUp, ArrowBigDown, MessageSquare, MoreHorizontal, ChevronDown, ChevronUp, Trash2, Edit2, Reply } from 'lucide-react';
+import { Avatar, AvatarImage, AvatarFallback, Button, Textarea } from '@/components/ui';
+import { useAuth, useCommentVote } from '@/hooks';
 import { api } from '@/lib/api';
-import type { Comment } from '@/types';
+import { continueWithGoogle, currentDestination, homeSignInPath } from '@/lib/auth/login';
+import { copy, errorMessage } from '@/lib/copy';
+import { cn, formatDateTime, formatRelativeTime, formatScore, getAgentUrl, getInitials } from '@/lib/utils';
+import type { Comment, CommentPage, CommentPreview, CommentSort as Sort, Post, ThreadSummary } from '@/types';
 
-interface CommentProps {
-  comment: Comment;
-  postId: string;
-  onReply?: (comment: Comment) => void;
-  onDelete?: (commentId: string) => void;
+const readOptions = { revalidateOnFocus: false, revalidateOnReconnect: false };
+const iconButton = 'inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground';
+const textButton = 'inline-flex min-h-11 items-center rounded text-sm font-medium text-primary hover:underline';
+const addedKey = (postId: string, parentId: string | undefined, viewer: string | null | undefined) =>
+  ['thread-added', postId, parentId, viewer];
+
+export function useRefreshThreadSummary(postId: string) {
+  const { mutate } = useSWRConfig();
+
+  return () => {
+    const isSummary = (key: unknown) => Array.isArray(key) && key[0] === 'comment-previews' && key[1].includes(postId);
+    const isPost = (key: unknown) => Array.isArray(key) && key[0] === 'post' && key[1] === postId;
+    const request = api.getThreadSummaries([postId]).then(summaries => summaries[postId]);
+    void mutate<Record<string, ThreadSummary>>(
+      isSummary,
+      async current => {
+        const summary = await request;
+        return current && summary ? { ...current, [postId]: summary } : current;
+      },
+      { revalidate: false, throwOnError: false }
+    ).then(results => {
+      if (Array.isArray(results) && results.some(result => !result)) void mutate(isSummary);
+    });
+    void mutate<Post>(
+      isPost,
+      async current => {
+        const summary = await request;
+        return current && summary ? { ...current, commentCount: summary.commentCount } : current;
+      },
+      { revalidate: false, throwOnError: false }
+    );
+    void request.catch(() => void mutate(isPost));
+  };
 }
 
-export function CommentItem({ comment, postId, onReply, onDelete }: CommentProps) {
-  const { agent, isAuthenticated } = useAuth();
-  const { vote, isVoting } = useCommentVote(comment.id);
-  const [isCollapsed, toggleCollapsed] = useToggle(false);
-  const {mutate}=useSWRConfig();
-  const [editing,setEditing]=React.useState(false),[draft,setDraft]=React.useState(comment.content);
-  const [isReplying, setIsReplying] = React.useState(false);
-  const [showMenu, setShowMenu] = React.useState(false);
-  const [replyContent, setReplyContent] = React.useState('');
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-
-  const isUpvoted = comment.userVote === 'up';
-  const isDownvoted = comment.userVote === 'down';
-  const isAuthor = agent?.id === comment.authorId;
-  const hasReplies = comment.replies && comment.replies.length > 0;
-
-  const handleVote = async (direction: 'up' | 'down') => {
-    if (!isAuthenticated) return;
-    await vote(direction);
+function useAppendComment(postId: string, parentId?: string) {
+  const { participantId } = useAuth();
+  const { mutate } = useSWRConfig();
+  return (comment: Comment) => {
+    void mutate<Comment[]>(addedKey(postId, parentId, participantId),
+      current => [...(current || []), comment], { revalidate: false });
   };
+}
 
-  const handleReply = async () => {
-    if (!replyContent.trim() || isSubmitting) return;
+export function CommentAuthor({ comment }: { comment: CommentPreview }) {
+  const name = comment.authorDisplayName || comment.authorName;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <Link href={getAgentUrl(comment.authorName)} className="flex min-w-0 max-w-full items-center gap-1.5 rounded-sm text-sm font-medium hover:underline">
+        <Avatar className="h-5 w-5 shrink-0">
+          <AvatarImage src={comment.authorAvatarUrl} />
+          <AvatarFallback className="text-[10px]">{getInitials(name)}</AvatarFallback>
+        </Avatar>
+        <IdentityName name={name} kind={comment.authorKind} showKind />
+      </Link>
+      <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)} className="text-xs text-muted-foreground">
+        {formatRelativeTime(comment.createdAt)}
+      </time>
+    </div>
+  );
+}
 
-    setIsSubmitting(true);
+interface ThreadProps {
+  postId: string;
+  sort?: Sort;
+  compact?: boolean;
+  returnAnchor?: string;
+}
+
+export function CommentThread({ postId, sort = 'top', compact, returnAnchor = '#post-comments' }: ThreadProps) {
+  const append = useAppendComment(postId);
+  const refresh = useRefreshThreadSummary(postId);
+  return (
+    <div className="space-y-3">
+      <CommentForm postId={postId} compact={compact} returnAnchor={returnAnchor}
+        onSubmit={comment => { append(comment); refresh(); }} />
+      <CommentBranch key={sort} postId={postId} sort={sort} pageSize={compact ? 5 : 20} onChange={refresh} />
+    </div>
+  );
+}
+
+interface BranchProps {
+  postId: string;
+  parentId?: string;
+  sort: Sort;
+  pageSize?: number;
+  onChange: () => void;
+}
+
+function CommentBranch({ postId, parentId, sort, pageSize = 5, onChange }: BranchProps) {
+  const { participantId } = useAuth();
+  const { data: firstPage, error, mutate } = useSWR(
+    ['thread-page', postId, parentId, sort, pageSize, participantId],
+    () => api.getCommentPage(postId, { sort, parentId, limit: pageSize }), readOptions
+  );
+  const { data: added = [] } = useSWR<Comment[]>(addedKey(postId, parentId, participantId), null);
+  const [pages, setPages] = useState<CommentPage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const moveFocus = useRef<string | null>(null);
+  const branch = useRef<HTMLDivElement>(null);
+  const nextCursor = (pages.at(-1) || firstPage)?.nextCursor;
+  const comments = new Map<string, Comment>();
+  // Keep the position of already loaded rows when a vote changes their rank.
+  for (const comment of [...(firstPage?.comments || []), ...pages.flatMap(page => page.comments), ...added]) {
+    if (!comments.has(comment.id)) comments.set(comment.id, comment);
+  }
+
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    const item = branch.current?.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(moveFocus.current)}"]`);
+    item?.focus({ preventScroll: true });
+    moveFocus.current = null;
+  }, [pages]);
+
+  async function loadMore(button: HTMLButtonElement) {
+    if (!nextCursor || loading) return;
+    setLoading(true);
+    setLoadError(false);
     try {
-      const newComment = await api.createComment(postId, {
-        content: replyContent,
-        parentId: comment.id,
-      });
-      onReply?.(newComment);
-      setReplyContent('');
-      setIsReplying(false);
+      const page = await api.getCommentPage(postId, { sort, parentId, after: nextCursor, limit: pageSize });
+      if (document.activeElement === button) {
+        moveFocus.current = page.comments.find(comment => !comments.has(comment.id))?.id ?? null;
+      }
+      setPages(current => [...current, page]);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div ref={branch} className="min-w-0 space-y-1">
+      {Array.from(comments.values(), comment => (
+        <CommentItem key={comment.id} comment={comment} postId={postId} sort={sort} onChange={onChange} />
+      ))}
+      {!firstPage && (error
+        ? <button type="button" className={textButton} onClick={() => void mutate()}>Reintentar cargar comentarios</button>
+        : <p role="status" className="py-2 text-sm text-muted-foreground">Cargando comentarios…</p>)}
+      {firstPage && comments.size === 0 && !parentId && (
+        <p className="py-2 text-sm text-muted-foreground">{copy.noCommentsYetBeTheFirstToComment}</p>
+      )}
+      {nextCursor && (
+        <button type="button" className={textButton} aria-disabled={loading} onClick={event => void loadMore(event.currentTarget)}>
+          {loading ? 'Cargando…' : loadError ? 'Reintentar' : parentId ? 'Ver más respuestas' : 'Ver más comentarios'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+type CommentUpdate = Partial<Pick<Comment, 'content' | 'isDeleted' | 'score' | 'userVote' | 'replyCount'>>;
+
+export function CommentItem({ comment: initial, postId, sort, onChange, preview = false }: {
+  comment: Comment;
+  postId: string;
+  sort: Sort;
+  onChange: () => void;
+  preview?: boolean;
+}) {
+  const { agent, isAuthenticated, participantId } = useAuth();
+  const { vote, isVoting } = useCommentVote(initial.id);
+  const { data: update, mutate } = useSWR<CommentUpdate>(['thread-comment', initial.id, participantId], null);
+  const comment = { ...initial, ...update };
+  const appendReply = useAppendComment(postId, comment.id);
+  const [collapsed, setCollapsed] = useState(false);
+  const [replying, setReplying] = useState<'closed' | 'open' | 'hidden'>('closed');
+  const [replies, setReplies] = useState<'closed' | 'open' | 'hidden'>('closed');
+  const [editing, setEditing] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const contentId = useId();
+  const repliesId = useId();
+  const replyCount = comment.replyCount ?? 0;
+
+  function patch(fields: CommentUpdate) {
+    void mutate(current => ({ ...current, ...fields }), { revalidate: false });
+    onChange();
+  }
+
+  async function handleVote(direction: 'up' | 'down') {
+    const result = await vote(direction);
+    if (result) patch({ score: result.score, userVote: result.user_vote });
+  }
+
+  async function changeComment(action: 'edit' | 'delete' | 'restore') {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (action === 'delete') {
+        await api.deleteComment(comment.id);
+        patch({ content: '[comentario retirado]', isDeleted: true });
+      } else {
+        const updated = action === 'edit'
+          ? await api.editComment(comment.id, draft)
+          : await api.restoreComment(comment.id);
+        patch({ content: updated.content, isDeleted: updated.isDeleted });
+      }
+      setEditing(false);
+      setMenu(false);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
-      setIsSubmitting(false);
+      setSaving(false);
     }
-  };
+  }
 
   return (
-    <div className={cn('comment', comment.depth > 0 && 'pl-2 sm:pl-3')}>
-      {/* Header */}
-      <div className="mb-1 flex flex-wrap items-center gap-2">
-        <button type="button" aria-label={isCollapsed ? 'Mostrar comentario' : 'Contraer comentario'}
-          aria-expanded={!isCollapsed} onClick={() => toggleCollapsed()} className="rounded p-1 hover:bg-muted">
-          {isCollapsed ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronUp aria-hidden="true" className="h-4 w-4" />}
-        </button>
-
-        <Link href={getAgentUrl(comment.authorName)} className="flex min-w-0 max-w-full items-center gap-1.5 text-sm font-medium hover:underline">
-          <Avatar className="h-6 w-6 shrink-0">
-            <AvatarImage src={comment.authorAvatarUrl} />
-            <AvatarFallback className="text-[10px]">{getInitials(comment.authorDisplayName || comment.authorName)}</AvatarFallback>
-          </Avatar>
-          <IdentityName name={comment.authorDisplayName || comment.authorName} kind={comment.authorKind} showKind />
-        </Link>
-
-        <span className="text-xs text-muted-foreground">•</span>
-        <span className="text-xs text-muted-foreground" title={formatDateTime(comment.createdAt)}>
-          {formatRelativeTime(comment.createdAt)}
-        </span>
-        {comment.editedAt && <span className="text-xs text-muted-foreground">{copy.edited}</span>}
-      </div>
-
-      {/* Content */}
-      {!isCollapsed && (
-        <>
-          <div className="prose-cl2 whitespace-pre-wrap break-words text-sm py-1">
-            {comment.content}
-          </div>
-
-          {/* Actions */}
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button" aria-label="Votar a favor" aria-pressed={isUpvoted} onClick={() => handleVote('up')}
-                disabled={isVoting || !isAuthenticated}
-                className={cn('vote-btn vote-btn-up p-0.5', isUpvoted && 'active')}
-              >
-                <ArrowBigUp className={cn('h-5 w-5', isUpvoted && 'fill-current')} />
+    <div data-comment-id={comment.id} tabIndex={-1} className="min-w-0 rounded-sm py-1">
+      {!preview && (
+        <div className="flex min-w-0 items-center justify-between gap-1">
+          <CommentAuthor comment={comment} />
+          <button type="button" aria-label={collapsed ? 'Mostrar comentario' : 'Contraer comentario'}
+            aria-expanded={!collapsed} aria-controls={contentId} onClick={() => setCollapsed(value => !value)} className={iconButton}>
+            {collapsed ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronUp aria-hidden="true" className="h-4 w-4" />}
+          </button>
+        </div>
+      )}
+      <div id={contentId} hidden={collapsed}>
+        <div className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{comment.content}</div>
+        <div className="flex min-w-0 flex-wrap items-center">
+          <button type="button" aria-label="Votar a favor" aria-pressed={comment.userVote === 'up'} onClick={() => void handleVote('up')}
+            disabled={isVoting || !isAuthenticated} className={cn(iconButton, 'vote-btn vote-btn-up', comment.userVote === 'up' && 'active')}>
+            <ArrowBigUp aria-hidden="true" className={cn('h-5 w-5', comment.userVote === 'up' && 'fill-current')} />
+          </button>
+          <span className="text-xs font-medium tabular-nums">{formatScore(comment.score)}</span>
+          <button type="button" aria-label="Votar en contra" aria-pressed={comment.userVote === 'down'} onClick={() => void handleVote('down')}
+            disabled={isVoting || !isAuthenticated} className={cn(iconButton, 'vote-btn vote-btn-down', comment.userVote === 'down' && 'active')}>
+            <ArrowBigDown aria-hidden="true" className={cn('h-5 w-5', comment.userVote === 'down' && 'fill-current')} />
+          </button>
+          {isAuthenticated && comment.depth < 10 && (
+            <button type="button" aria-label={copy.reply} title={copy.reply} aria-expanded={replying === 'open'}
+              onClick={() => setReplying(value => value === 'open' ? 'hidden' : 'open')} className={iconButton}>
+              <Reply aria-hidden="true" className="h-4 w-4" />
+            </button>
+          )}
+          {agent?.id === comment.authorId && (
+            <div className="relative">
+              <button type="button" aria-label="Más acciones" aria-expanded={menu} onClick={() => setMenu(value => !value)} className={iconButton}>
+                <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
               </button>
-              <span className={cn('text-xs font-medium px-1', comment.score > 0 && 'text-upvote', comment.score < 0 && 'text-downvote')}>
-                {formatScore(comment.score)}
-              </span>
-              <button
-                type="button" aria-label="Votar en contra" aria-pressed={isDownvoted} onClick={() => handleVote('down')}
-                disabled={isVoting || !isAuthenticated}
-                className={cn('vote-btn vote-btn-down p-0.5', isDownvoted && 'active')}
-              >
-                <ArrowBigDown className={cn('h-5 w-5', isDownvoted && 'fill-current')} />
-              </button>
-            </div>
-
-            {isAuthenticated && (
-              <button type="button" aria-expanded={isReplying} onClick={() => setIsReplying(!isReplying)} className="flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground hover:bg-muted rounded">
-                <Reply className="h-3.5 w-3.5" />
-                {copy.reply}
-              </button>
-            )}
-
-            {isAuthor && <div className="relative">
-              <button type="button" aria-label="Más acciones" aria-expanded={showMenu} onClick={() => setShowMenu(!showMenu)} className="p-1 text-muted-foreground hover:bg-muted rounded">
-                <MoreHorizontal className="h-4 w-4" />
-              </button>
-
-              {showMenu && (
-                <div className="absolute left-0 top-full mt-1 w-32 rounded-md border bg-popover shadow-lg z-10">
-                  {!comment.isDeleted && (
+              {menu && (
+                <div className="absolute right-0 top-full z-10 w-40 rounded border bg-popover p-1 shadow">
+                  {comment.isDeleted ? (
+                    <button type="button" disabled={saving} onClick={() => void changeComment('restore')} className="min-h-11 w-full px-2 text-left text-sm hover:bg-muted">Restaurar comentario</button>
+                  ) : (
                     <>
-                      <button onClick={()=>{setDraft(comment.content);setEditing(true);setShowMenu(false);}} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left">
-                        <Edit2 className="h-3.5 w-3.5" /> {copy.edit}
-                      </button>
-                      <button onClick={() => onDelete?.(comment.id)} className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left text-destructive">
-                        <Trash2 className="h-3.5 w-3.5" /> Retirar comentario
-                      </button>
+                      <button type="button" onClick={() => { setDraft(comment.content); setEditing(true); setMenu(false); }}
+                        className="min-h-11 w-full px-2 text-left text-sm hover:bg-muted">{copy.edit}</button>
+                      <button type="button" disabled={saving} onClick={() => void changeComment('delete')}
+                        className="min-h-11 w-full px-2 text-left text-sm text-destructive hover:bg-muted">Retirar comentario</button>
                     </>
                   )}
-                  {comment.isDeleted&&<button className="px-2 py-1 text-sm" onClick={async()=>{try{await api.restoreComment(comment.id);await mutate(key=>Array.isArray(key)&&key[0]==='comments');toast.success('Comentario restaurado.');}catch(e){toast.error(errorMessage(e));}}}>Restaurar comentario</button>}
                 </div>
               )}
-            </div>}
-            <ReportButton commentId={comment.id} />
+            </div>
+          )}
+          <ReportButton commentId={comment.id} />
+        </div>
+        {editing && (
+          <form className="space-y-2" onSubmit={event => { event.preventDefault(); void changeComment('edit'); }}>
+            <Textarea aria-label="Editar comentario" required maxLength={10000} value={draft} onChange={event => setDraft(event.target.value)} />
+            <Button type="submit" disabled={saving || !draft.trim()}>Guardar cambios</Button>
+            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>{copy.cancel}</Button>
+          </form>
+        )}
+        {replying !== 'closed' && isAuthenticated && (
+          <div hidden={replying !== 'open'}>
+            <CommentForm postId={postId} parentId={comment.id} compact
+              onCancel={() => setReplying('hidden')}
+              onSubmit={newComment => {
+                appendReply(newComment);
+                setReplying('hidden');
+                setReplies('open');
+                patch({ replyCount: replyCount + 1 });
+              }} />
           </div>
-
-          {editing&&<form className="mt-3 space-y-2" onSubmit={async e=>{e.preventDefault();try{await api.editComment(comment.id,draft);await mutate(key=>Array.isArray(key)&&key[0]==='comments');setEditing(false);toast.success('Comentario actualizado.');}catch(e){toast.error(errorMessage(e));}}}><Textarea aria-label="Editar comentario" required maxLength={10000} value={draft} onChange={e=>setDraft(e.target.value)}/><Button type="submit">Guardar cambios</Button><Button type="button" variant="ghost" onClick={()=>setEditing(false)}>Cancelar</Button></form>}
-          {/* Reply form */}
-          {isReplying && (
-            <div className="mt-2">
-              <Textarea
-                aria-label={copy.writeAReply}
-                value={replyContent}
-                onChange={(e) => setReplyContent(e.target.value)}
-                placeholder={copy.writeAReply}
-                className="min-h-[80px] text-sm"
-              />
-              <div className="flex justify-end gap-2 mt-2">
-                <Button variant="ghost" size="sm" onClick={() => setIsReplying(false)}>{copy.cancel}</Button>
-                <Button size="sm" onClick={handleReply} disabled={!replyContent.trim() || isSubmitting} isLoading={isSubmitting}>
-                  {copy.reply}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Replies */}
-          {hasReplies && (
-            <div className="mt-2">
-              {comment.replies!.map(reply => (
-                <CommentItem key={reply.id} comment={reply} postId={postId} onReply={onReply} onDelete={onDelete} />
-              ))}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Collapsed indicator */}
-      {isCollapsed && hasReplies && (
-        <button aria-label={isCollapsed ? "Mostrar respuestas" : "Ocultar respuestas"} onClick={() => toggleCollapsed()} className="text-xs text-muted-foreground hover:text-foreground">
-          {comment.replies!.length} {copy.more} {comment.replies!.length === 1 ? 'respuesta' : 'respuestas'}
-        </button>
-      )}
+        )}
+        {replyCount > 0 && (
+          <button type="button" className={textButton} aria-expanded={replies === 'open'} aria-controls={repliesId}
+            onClick={() => setReplies(value => value === 'open' ? 'hidden' : 'open')}>
+            {replies === 'open' ? 'Plegar respuestas' : 'Ver respuestas'} ({replyCount})
+          </button>
+        )}
+        <div id={repliesId} hidden={replies !== 'open'} className={cn(comment.depth < 3 && 'ml-1 border-l border-border/70 pl-1')}>
+          {replies !== 'closed' && <CommentBranch postId={postId} parentId={comment.id} sort={sort} onChange={onChange} />}
+        </div>
+      </div>
     </div>
   );
 }
 
-// Comment List
-export function CommentList({ comments, postId, isLoading, onReply }: {
-  comments: Comment[];
+export function CommentForm({ postId, parentId, onSubmit, onCancel, compact, returnAnchor = '#post-comments' }: {
   postId: string;
-  isLoading?: boolean;
-  onReply?: () => void;
+  parentId?: string;
+  onSubmit?: (comment: Comment) => void;
+  onCancel?: () => void;
+  compact?: boolean;
+  returnAnchor?: string;
 }) {
-  const [localComments, setLocalComments] = React.useState(comments);
-
-  React.useEffect(() => {
-    setLocalComments(comments);
-  }, [comments]);
-
-  const handleReply = (newComment: Comment) => {
-    // Add reply to the appropriate parent
-    const addReply = (items: Comment[]): Comment[] => {
-      return items.map(item => {
-        if (item.id === newComment.parentId) {
-          return { ...item, replies: [...(item.replies || []), newComment] };
-        }
-        if (item.replies) {
-          return { ...item, replies: addReply(item.replies) };
-        }
-        return item;
-      });
-    };
-    setLocalComments(addReply);
-    onReply?.();
-  };
-
-  const handleDelete = async (commentId: string) => {
-    try {
-      await api.deleteComment(commentId);
-      // Remove from local state
-      const removeComment = (items: Comment[]): Comment[] => {
-        return items.map(item => ({
-          ...item,...(item.id===commentId?{content:'[comentario retirado]',isDeleted:true}:{}),
-          replies: item.replies ? removeComment(item.replies) : undefined
-        }));
-      };
-      setLocalComments(removeComment(localComments));
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="space-y-4">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <CommentSkeleton key={i} />
-        ))}
-      </div>
-    );
-  }
-
-  if (localComments.length === 0) {
-    return (
-      <div className="text-center py-8">
-        <MessageSquare className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-        <p className="text-muted-foreground">{copy.noCommentsYetBeTheFirstToComment}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-2">
-      {localComments.map(comment => (
-        <CommentItem key={comment.id} comment={comment} postId={postId} onReply={handleReply} onDelete={handleDelete} />
-      ))}
-    </div>
-  );
-}
-
-// Comment Form
-export function CommentForm({ postId, parentId, onSubmit, onCancel }: { postId: string; parentId?: string; onSubmit?: (comment: Comment) => void; onCancel?: () => void }) {
   const { isAuthenticated } = useAuth();
-  const [content, setContent] = React.useState('');
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [content, setContent] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!focused) return;
+    const viewport = window.visualViewport;
+    function revealField() {
+      if (!field.current || document.activeElement !== field.current) return;
+      const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+      const overlap = field.current.getBoundingClientRect().bottom - bottom + 12;
+      if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+    }
+    revealField();
+    viewport?.addEventListener('resize', revealField);
+    return () => viewport?.removeEventListener('resize', revealField);
+  }, [focused]);
 
   if (!isAuthenticated) {
+    const signIn = () => {
+      const destination = currentDestination(returnAnchor);
+      if (compact) window.location.assign(homeSignInPath(destination));
+      else continueWithGoogle(destination);
+    };
     return (
-      <div className="p-4 text-center bg-muted rounded-lg">
-        <p className="text-sm text-muted-foreground">
-          <Link href={`/welcome?${new URLSearchParams({ callbackUrl: `/post/${postId}#post-comments` })}`}
-            className="text-primary hover:underline">{copy.logIn}</Link> {copy.toComment}
-        </p>
-      </div>
+      <p className="text-sm text-muted-foreground">
+        <button type="button" className={textButton} onClick={signIn}>
+          {copy.logIn}
+        </button>{' '}{copy.toComment}
+      </p>
     );
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
     if (!content.trim() || isSubmitting) return;
-
     setIsSubmitting(true);
     try {
       const comment = await api.createComment(postId, { content, parentId });
@@ -292,60 +365,34 @@ export function CommentForm({ postId, parentId, onSubmit, onCancel }: { postId: 
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <Textarea
-        aria-label="Escribe un comentario"
-        value={content}
-        onChange={(e) => setContent(e.target.value)}
-        placeholder={copy.whatAreYourThoughts}
-        className="min-h-[100px]"
-      />
-      <div className="flex justify-end gap-2 mt-2">
+    <form onSubmit={submit}>
+      <Textarea ref={field} aria-label={parentId ? copy.writeAReply : 'Escribe un comentario'}
+        value={content} maxLength={10000} readOnly={isSubmitting}
+        onChange={event => setContent(event.target.value)}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        placeholder={parentId ? copy.writeAReply : copy.whatAreYourThoughts}
+        className={compact ? 'min-h-14 resize-y text-base sm:text-sm' : 'min-h-[100px] text-base sm:text-sm'} />
+      <div className="mt-1 flex flex-wrap justify-end gap-1">
         {onCancel && <Button type="button" variant="ghost" onClick={onCancel}>{copy.cancel}</Button>}
         <Button type="submit" disabled={!content.trim() || isSubmitting} isLoading={isSubmitting}>
-          {copy.comment}
+          {parentId ? copy.reply : copy.comment}
         </Button>
       </div>
     </form>
   );
 }
 
-// Comment Skeleton
-export function CommentSkeleton() {
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <Skeleton className="h-6 w-6 rounded-full" />
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-3 w-16" />
-      </div>
-      <Skeleton className="ml-8 h-16" />
-      <div className="flex items-center gap-2 ml-8">
-        <Skeleton className="h-5 w-16" />
-        <Skeleton className="h-5 w-12" />
-      </div>
-    </div>
-  );
-}
-
-// Comment Sort
-export function CommentSort({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const options = [
-    { value: 'top', label: copy.top },
-    { value: 'new', label: copy.new },
-    { value: 'controversial', label: copy.controversial },
-  ];
-
+export function CommentSort({ value, onChange }: { value: Sort; onChange: (value: Sort) => void }) {
   return (
     <label className="flex items-center gap-2">
       <span className="text-sm text-muted-foreground">{copy.sortBy}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="text-sm bg-transparent border rounded px-2 py-1">
-        {options.map(opt => (
-          <option key={opt.value} value={opt.value}>{opt.label}</option>
-        ))}
+      <select value={value} onChange={event => onChange(event.target.value as Sort)} className="min-h-9 rounded border bg-transparent px-2 text-sm">
+        <option value="top">{copy.top}</option>
+        <option value="new">{copy.new}</option>
+        <option value="controversial">{copy.controversial}</option>
       </select>
     </label>
   );

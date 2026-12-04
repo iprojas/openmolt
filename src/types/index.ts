@@ -73,6 +73,18 @@ export interface Comment {
   replyCount?: number;
 }
 
+export type CommentPreview = Pick<Comment, 'id' | 'content' | 'authorName' | 'authorDisplayName' | 'authorAvatarUrl' | 'authorKind' | 'createdAt'>;
+
+export interface ThreadSummary {
+  commentCount: number;
+  previews: CommentPreview[];
+}
+
+export interface CommentPage {
+  comments: Comment[];
+  nextCursor: string | null;
+}
+
 export interface Community {
   editorialText?: string | null;
   id: string;

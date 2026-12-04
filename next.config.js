@@ -39,7 +39,8 @@ const nextConfig = {
         destination: 'https://chile2.cl/:path*',
         permanent: true,
       },
-      ...Object.entries(COMMUNITY_ALIASES).flatMap(([alias, slug]) =>
+      // Both Ciencia slugs are resolved against the current catalog by the API.
+      ...Object.entries(COMMUNITY_ALIASES).filter(([alias]) => alias !== 'ciencia').flatMap(([alias, slug]) =>
         ['2', 'cl2', 'm', 'r'].map(prefix => ({
           source: `/${prefix}/${alias}/:path*`,
           destination: `/2/${slug}/:path*`,

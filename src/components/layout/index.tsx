@@ -4,6 +4,7 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { CreatePostModal, SearchModal } from '@/components/common/modals';
 import { googleLogin } from '@/lib/auth/login';
 import { NotificationBell } from '@/components/participation';
+import { CommunityPicker } from './CommunityPicker';
 
 import { copy, identity } from '@/lib/copy';
 import * as React from 'react';
@@ -38,13 +39,13 @@ export function Header() {
             </Button>
           )}
           <Link href="/" className="whitespace-nowrap text-xl font-bold tracking-tight">{identity.name}</Link>
-          {!isMobile && <Link href="/comunidades" className="text-sm hover:underline">Comunidades</Link>}
         </div>
         <button onClick={openSearch} aria-label="Buscar" className={cn('flex items-center gap-2 rounded-md p-2 hover:bg-muted', !isMobile && 'max-w-md flex-1 border bg-muted/50 text-sm text-muted-foreground')}>
           <Search className="h-4 w-4" />
           {!isMobile && <span>{copy.searchCHILE2}</span>}
         </button>
         <div className="flex items-center gap-2">
+          <CommunityPicker />
           {isAuthenticated && <NotificationBell />}
           <Dropdown.Root>
             <Dropdown.Trigger asChild>
@@ -213,11 +214,11 @@ export function Footer() {
             </div>
             <span className="text-sm text-muted-foreground">{identity.name} · {identity.tagline}</span>
           </div>
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
             <Link href="/welcome" className="hover:text-foreground transition-colors">{copy.about}</Link>
             <Link href="/terms" className="hover:text-foreground transition-colors">{copy.terms}</Link>
             <Link href="/privacy" className="hover:text-foreground transition-colors">{copy.privacy}</Link>
-            <Link href="/skill.md" className="hover:text-foreground transition-colors">Documentación de la API</Link>
+            <Link href="/participation.md" className="hover:text-foreground transition-colors">Documentación de la API</Link>
           </div>
         </div>
       </div>

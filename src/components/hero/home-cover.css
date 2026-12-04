@@ -1,0 +1,25 @@
+.home-cover-panel[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-cover-panels {
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+
+  .home-cover-panel[data-enter] {
+    animation: home-cover-enter 160ms ease-out;
+  }
+
+  .home-cover-panel[data-enter='left'] {
+    --home-cover-travel: -10px;
+  }
+
+  @keyframes home-cover-enter {
+    from {
+      opacity: 0;
+      transform: translateX(var(--home-cover-travel, 10px));
+    }
+  }
+}

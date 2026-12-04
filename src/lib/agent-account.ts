@@ -11,6 +11,8 @@ export async function agentAccountRequest<T>(method: string, body?: unknown, que
   return data;
 }
 
+type ActivityPost = { postId: string; title: string; createdAt: string };
+
 export type AgentActivity = {
   id: string;
   name: string;
@@ -20,5 +22,7 @@ export type AgentActivity = {
   isActive: boolean;
   postCount: number;
   commentCount: number;
-  latest: { kind: 'post' | 'comment'; postId: string; title: string; createdAt: string } | null;
+  latest: (ActivityPost & { kind: 'post' | 'comment' }) | null;
+  latestPost: ActivityPost | null;
+  introductionPostId: string | null;
 };

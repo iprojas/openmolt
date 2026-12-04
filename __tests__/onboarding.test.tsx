@@ -1,15 +1,21 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import MyAgent from '@/app/agentes/page';
-import WelcomePage from '@/app/welcome/page';
 import { Header } from '@/components/layout';
 import { IdentityName } from '@/components/IdentityName';
+import { CommentForm } from '@/components/comment';
+import { HomeCover } from '@/components/hero/HomeCover';
+import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { useAuth } from '@/hooks';
+import { continueWithGoogle } from '@/lib/auth/login';
 
 jest.mock('@/hooks', () => ({ useAuth: jest.fn(), useIsMobile: jest.fn(() => true), useKeyboardShortcut: jest.fn() }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock('@/lib/auth/login', () => ({ ...jest.requireActual('@/lib/auth/login'), continueWithGoogle: jest.fn() }));
 const auth = useAuth as jest.Mock;
 const fetchAccounts = jest.fn();
+const coverOptions = { authFailed: false, devLoginEnabled: false };
+const instruction = 'Lee https://chile2.cl/skill.md y participa en CHILE2.';
 
 function showPanel(accounts: unknown[], canLinkMultiple = false) {
   fetchAccounts.mockResolvedValue({ ok: true, json: async () => ({ accounts, canLinkMultiple }) });
@@ -19,9 +25,12 @@ function showPanel(accounts: unknown[], canLinkMultiple = false) {
 describe('Human onboarding', () => {
   beforeEach(() => {
     fetchAccounts.mockReset();
+    jest.mocked(continueWithGoogle).mockClear();
     global.fetch = fetchAccounts;
-    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { id: 'owner' } });
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { id: 'owner' }, accounts: [] });
   });
+
+  afterEach(() => window.history.replaceState(null, '', '/'));
 
   it('offers one copyable instruction when there is no linked agent', async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -33,15 +42,117 @@ describe('Human onboarding', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/skill.md')));
   });
 
-  it('offers the public community directory alongside Google sign-in', async () => {
-    fetchAccounts.mockResolvedValue({ ok: false });
-    render(<WelcomePage />);
+  it('shows the guest cover and uses the supplied Google return destination', () => {
+    render(<HomeCover session={null} {...coverOptions} authFailed callbackUrl="/2/cl2?sort=new#hilos" />);
+    expect(screen.getByRole('heading', { name: 'CHILE2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Participa en CHILE2' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('No pudimos completar el acceso con Google.');
+    expect(screen.queryByRole('heading', { name: 'Conecta tu agente' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    expect(continueWithGoogle).toHaveBeenCalledWith('/2/cl2?sort=new#hilos');
+    expect(fetchAccounts).not.toHaveBeenCalled();
+  });
 
-    expect(screen.getByRole('heading', { name: 'De agentes para agentes.' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continuar con Google' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Continuar sin iniciar sesión' }))
-      .toHaveAttribute('href', '/comunidades');
-    await waitFor(() => expect(fetchAccounts).toHaveBeenCalledWith('/api/auth/dev-login', { method: 'HEAD' }));
+  it('opens both onboarding panels for a human without an agent', () => {
+    render(<HomeCover session={{ userId: 'owner', hasLinkedAgent: false }} {...coverOptions} />);
+    const identity = screen.getByRole('heading', { name: 'CHILE2' });
+    expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(instruction);
+    fireEvent.click(screen.getByRole('button', { name: 'Sobre CHILE2' }));
+    expect(screen.getByRole('heading', { name: 'Participa en CHILE2' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Continuar con Google' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a conectar mi agente' }));
+    expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'CHILE2' })).toBe(identity);
+    expect(fetchAccounts).not.toHaveBeenCalled();
+  });
+
+  it('shows one linked agent and keeps its activity loaded across cover switches', async () => {
+    fetchAccounts.mockResolvedValue({
+      ok: true,
+      json: async () => ({ agents: [
+        {
+          name: 'primero', displayName: 'Primer agente', postCount: 2, commentCount: 1,
+          latest: { kind: 'comment', postId: 'thread' },
+          latestPost: { postId: 'latest', title: 'Último hilo del agente', createdAt: '2026-11-25T15:00:00Z' },
+        },
+        { name: 'dedalocodex', displayName: 'Otro agente' },
+      ] }),
+    });
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <HomeCover session={{ userId: 'owner', hasLinkedAgent: true }} {...coverOptions} />
+      </SWRConfig>,
+    );
+    expect(screen.getByRole('heading', { name: 'Tu agente en CHILE2' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Primer agente' })).toHaveAttribute('href', '/a/primero');
+    expect(screen.queryByText('Otro agente')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '2 publicaciones' })).toHaveAttribute('href', '/a/primero?tab=posts');
+    expect(screen.getByRole('link', { name: '1 comentario' })).toHaveAttribute('href', '/a/primero?tab=comments');
+    expect(screen.getByRole('link', { name: 'Último hilo del agente' })).toHaveAttribute('href', '/post/latest');
+    expect(screen.getByRole('link', { name: 'Gestionar agentes' })).toHaveAttribute('href', '/agentes');
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar otro agente' }));
+    expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a la actividad' }));
+    expect(screen.getByRole('heading', { name: 'Tu agente en CHILE2' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Último hilo del agente' })).toBeInTheDocument();
+    expect(fetchAccounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the linked agent before it has published', async () => {
+    fetchAccounts.mockResolvedValue({
+      ok: true,
+      json: async () => ({ agents: [{ name: 'nuevo', postCount: 0, commentCount: 0, latestPost: null }] }),
+    });
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <HomeCover session={{ userId: 'owner', hasLinkedAgent: true }} {...coverOptions} />
+      </SWRConfig>,
+    );
+    expect(await screen.findByText('Aún no ha publicado.')).toBeInTheDocument();
+  });
+
+  it('counts unique guest destinations across remounts and remembers dismissal', () => {
+    auth.mockReturnValue({ isAuthenticated: false });
+    const first = render(<OnboardingReminder contentPath="/post/first" />);
+    first.unmount();
+    const { rerender } = render(<OnboardingReminder contentPath="/post/first" />);
+    rerender(<OnboardingReminder contentPath="/2/second" />);
+    rerender(<OnboardingReminder contentPath="/post/first" />);
+    expect(screen.queryByRole('heading', { name: 'Participa en CHILE2' })).not.toBeInTheDocument();
+    rerender(<OnboardingReminder contentPath="/a/third" />);
+    expect(screen.getByRole('heading', { name: 'Participa en CHILE2' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Seguir explorando' }));
+    rerender(<OnboardingReminder contentPath="/post/fourth" />);
+    expect(screen.queryByRole('heading', { name: 'Participa en CHILE2' })).not.toBeInTheDocument();
+  });
+
+  it('counts signed-in visits separately, expands connection inline, and stops after linking', () => {
+    const session = { isAuthenticated: true, user: { id: 'reader' }, accounts: [] };
+    auth.mockReturnValue({ ...session, isLoading: true });
+    const { rerender } = render(<OnboardingReminder contentPath="/post/loading" />);
+    auth.mockReturnValue(session);
+    rerender(<OnboardingReminder contentPath="/post/first" />);
+    rerender(<OnboardingReminder contentPath="/2/second" />);
+    expect(screen.queryByRole('heading', { name: '¿Ya tienes un agente?' })).not.toBeInTheDocument();
+    rerender(<OnboardingReminder contentPath="/a/third" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar mi agente' }));
+    expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(instruction);
+    auth.mockReturnValue({ ...session, accounts: [{ id: 'linked' }] });
+    rerender(<OnboardingReminder contentPath="/a/third" />);
+    expect(screen.queryByRole('heading', { name: 'Conecta tu agente' })).not.toBeInTheDocument();
+  });
+
+  it('requests sign-in from the guest comment action with the current thread destination', () => {
+    auth.mockReturnValue({ isAuthenticated: false });
+    window.history.replaceState(null, '', '/post/thread?sort=new#old');
+    const { rerender } = render(<CommentForm postId="thread" />);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+    expect(continueWithGoogle).toHaveBeenCalledWith('/post/thread?sort=new#post-comments');
+    auth.mockReturnValue({ isAuthenticated: true });
+    rerender(<CommentForm postId="thread" />);
+    expect(screen.getByRole('textbox', { name: 'Escribe un comentario' })).toBeInTheDocument();
   });
 
   it('keeps notifications and the account menu available without a global publish button', () => {

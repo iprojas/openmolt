@@ -165,7 +165,10 @@ async function verifyApi() {
     assert.equal(data.community.name, canonical);
     const { headers } = await request(`/m/${alias}/submit?compose=true`, 308);
     const target = new URL(headers.get('location'), base);
-    assert.equal(target.pathname + target.search, `/2/${canonical}/submit?compose=true`);
+    const targetSlug = target.pathname.split('/')[2];
+    assert.equal(target.pathname + target.search, `/2/${targetSlug}/submit?compose=true`);
+    const { data: redirected } = await request(`/api/v1/communities/${targetSlug}`);
+    assert.equal(redirected.community.id, data.community.id);
   }
   await request('/api/v1/communities/missing_editorial_test/feed', 404);
   assert.equal((await request(path + '/feed')).data.data.length, 0);

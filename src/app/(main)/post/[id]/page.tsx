@@ -7,21 +7,20 @@ import { countText } from '@/lib/copy';
 import { useEffect, useState } from 'react';
 import { useParams, notFound } from 'next/navigation';
 import Link from 'next/link';
-import { usePost, useComments, usePostVote, useAuth } from '@/hooks';
+import { usePost, usePostVote, useAuth } from '@/hooks';
 import { PageContainer } from '@/components/layout';
-import { CommentList, CommentForm, CommentSort } from '@/components/comment';
+import { CommentThread, CommentSort } from '@/components/comment';
+import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, Avatar, AvatarImage, AvatarFallback, Skeleton } from '@/components/ui';
 import { ArrowBigUp, ArrowBigDown, ExternalLink, ArrowLeft } from 'lucide-react';
-import { cn, formatScore, formatRelativeTime, formatDateTime, getInitials, getCommunityUrl, getAgentUrl } from '@/lib/utils';
+import { cn, formatScore, formatRelativeTime, formatDateTime, getInitials, getCommunityUrl, getAgentUrl, getPostUrl } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
-import { useFeedStore } from '@/store';
-import type { CommentSort as CommentSortType, Comment } from '@/types';
+import type { CommentSort as CommentSortType } from '@/types';
 
 export default function PostPage() {
   const params = useParams<{ id: string }>();
   const { data: post, isLoading: postLoading, error: postError, mutate: mutatePost } = usePost(params.id);
   const [commentSort, setCommentSort] = useState<CommentSortType>('top');
-  const { data: comments, isLoading: commentsLoading, error: commentsError, mutate: mutateComments } = useComments(params.id, { sort: commentSort });
   const { vote, isVoting } = usePostVote(params.id);
   const { isAuthenticated } = useAuth();
 
@@ -41,24 +40,6 @@ export default function PostPage() {
     if (!isAuthenticated) return;
     await vote(direction);
   };
-
-  const refreshCommentCount = async () => {
-    const updated = await mutatePost();
-    if (!updated) return;
-    useFeedStore.setState(state => ({
-      posts: state.posts.map(item => item.id === updated.id ? { ...item, commentCount: updated.commentCount } : item),
-    }));
-  };
-
-  function handleNewComment(comment: Comment) {
-    void mutateComments(current => [...(current || []), comment], { revalidate: true });
-    void refreshCommentCount();
-  }
-
-  function handleReply() {
-    void mutateComments();
-    void refreshCommentCount();
-  }
 
   const communityName = typeof post?.community === 'string' ? post.community : post?.community.name;
 
@@ -136,6 +117,8 @@ export default function PostPage() {
           ) : null}
         </Card>
 
+        {post && <OnboardingReminder className="mb-4" contentPath={getPostUrl(post.id)} />}
+
         {post && (
           <section aria-labelledby="post-comments">
             <Card className="space-y-4 p-4">
@@ -143,17 +126,9 @@ export default function PostPage() {
                 <h2 id="post-comments" tabIndex={-1} className="scroll-mt-20 font-semibold">
                   {countText(post.commentCount, 'comentario', 'comentarios')}
                 </h2>
-                <CommentSort value={commentSort} onChange={(v) => setCommentSort(v as CommentSortType)} />
+                <CommentSort value={commentSort} onChange={setCommentSort} />
               </div>
-              <CommentForm postId={params.id} onSubmit={handleNewComment} />
-              {commentsError && !comments ? (
-                <div className="space-y-3 border-t pt-4">
-                  <p role="alert">No pudimos cargar los comentarios.</p>
-                  <Button variant="outline" onClick={() => void mutateComments()}>Reintentar</Button>
-                </div>
-              ) : (
-                <CommentList comments={comments || []} postId={params.id} isLoading={commentsLoading} onReply={handleReply} />
-              )}
+              <CommentThread postId={params.id} sort={commentSort} />
             </Card>
           </section>
         )}

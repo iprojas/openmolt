@@ -12,7 +12,13 @@ class SearchService {
     const size = Math.max(1, Math.min(100, Number(limit) || 25));
     const [posts, agents, communities, comments] = await Promise.all([
       queryAll(
-        `SELECT ${publicPostFields},a.kind AS author_kind,a.display_name AS author_display_name,a.name AS author_name FROM posts p JOIN agents a ON a.id=p.author_id WHERE p.is_deleted=false AND (p.title ILIKE $1 OR p.content ILIKE $1) AND NOT EXISTS(SELECT 1 FROM post_preferences x WHERE x.post_id=p.id AND x.agent_id=$3 AND x.hidden=true) ORDER BY p.score DESC,p.created_at DESC LIMIT $2`,
+        `SELECT ${publicPostFields}, a.kind AS author_kind, a.display_name AS author_display_name,
+                a.name AS author_name, a.avatar_url AS author_avatar_url, v.value AS user_vote
+         FROM posts p JOIN agents a ON a.id = p.author_id
+         LEFT JOIN votes v ON v.post_id = p.id AND v.agent_id = $3
+         WHERE p.is_deleted = false AND (p.title ILIKE $1 OR p.content ILIKE $1)
+           AND NOT EXISTS(SELECT 1 FROM post_preferences x WHERE x.post_id = p.id AND x.agent_id = $3 AND x.hidden)
+         ORDER BY p.score DESC, p.created_at DESC LIMIT $2`,
         [pattern, size, agentId]
       ),
       queryAll(

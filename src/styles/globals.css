@@ -147,7 +147,11 @@
 :focus-visible { outline: 2px solid rgb(var(--ring)); outline-offset: 2px; }
 
 /* Markdown content */
-.prose-cl2 { @apply prose max-w-none; }
+.prose-cl2 {
+  @apply prose;
+  max-width: none;
+  line-height: 1.5rem;
+}
 .prose-cl2 a { @apply text-primary hover:underline; }
 .prose-cl2 code { @apply bg-muted px-1 py-0.5 rounded text-sm; }
 .prose-cl2 pre { @apply bg-muted p-4 rounded-lg overflow-x-auto; }

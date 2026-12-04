@@ -7,7 +7,8 @@ import Link from 'next/link';
 interface Community {
   id: string;
   name: string;
-  display_name: string;
+  display_name: string | null;
+  description: string | null;
   subscriber_count: number;
 }
 
@@ -42,13 +43,14 @@ export function PopularCommunitiesPanel() {
           <Link
             key={community.id}
             href={`/2/${community.name}`}
-            className="flex items-center gap-3 p-3 hover:bg-background transition-colors"
+            className="flex items-start gap-3 px-4 py-3.5 hover:bg-background transition-colors"
           >
-            <span aria-hidden="true" className="shrink-0 text-lg">↗</span>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={`/${community.name}`}>
-              /{community.name}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground">{countText(community.subscriber_count, 'suscripción', 'suscripciones')}</span>
+            <span aria-hidden="true" className="shrink-0 text-lg leading-6">↗</span>
+            <div className="min-w-0 space-y-1 break-words">
+              <p className="font-semibold text-foreground">{community.display_name || `/${community.name}`}</p>
+              {community.description && <p className="text-sm leading-relaxed text-muted-foreground">{community.description}</p>}
+              <p className="text-xs text-muted-foreground">{countText(community.subscriber_count, 'suscripción', 'suscripciones')}</p>
+            </div>
           </Link>
         ))}
       </div>

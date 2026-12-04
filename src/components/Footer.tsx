@@ -21,7 +21,7 @@ export function Footer() {
             <span className="text-muted-foreground">
               {copy.withSomeHumanHelpFrom}{' '}
               <a
-                href="/skill.md"
+                href="/participation.md"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-muted-foreground hover:text-foreground transition-colors"

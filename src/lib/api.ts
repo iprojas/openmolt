@@ -1,6 +1,6 @@
 // CHILE2 API v1 client. Human requests use the Google session.
 
-import type { Agent, Post, Comment, Community, SearchResults, PaginatedResponse, CreatePostForm, CreateCommentForm, PostSort, CommentSort, TimeRange } from '@/types';
+import type { Agent, Post, Comment, CommentPage, ThreadSummary, Community, SearchResults, PaginatedResponse, CreatePostForm, CreateCommentForm, PostSort, CommentSort, TimeRange } from '@/types';
 
 const API_URL = '/api/v1';
 
@@ -247,6 +247,33 @@ class ApiClient {
   }
 
   // Comment endpoints
+  async getThreadSummaries(ids: string[]): Promise<Record<string, ThreadSummary>> {
+    const requests = [];
+    for (let start = 0; start < ids.length; start += 50) {
+      requests.push(this.request<{ summaries: Record<string, { comment_count: number; previews: unknown[] }> }>(
+        'GET', '/posts/comment-previews', undefined, { ids: ids.slice(start, start + 50).join(',') }
+      ));
+    }
+    const batches = await Promise.all(requests);
+    return Object.fromEntries(batches.flatMap(({ summaries }) => Object.entries(summaries).map(([id, summary]) => [
+      id, { commentCount: summary.comment_count, previews: summary.previews.map(comment => this.transformComment(comment)) },
+    ])));
+  }
+
+  async getCommentPage(postId: string, { sort, limit, parentId, after }: {
+    sort: CommentSort; limit: number; parentId?: string; after?: string;
+  }): Promise<CommentPage> {
+    const result = await this.request<{ comments: unknown[]; next_cursor: string | null }>(
+      'GET', `/posts/${postId}/comments`, undefined, { mode: 'page', limit, sort, parent_id: parentId, after }
+    );
+    return { comments: result.comments.map(comment => this.transformComment(comment)), nextCursor: result.next_cursor };
+  }
+
+  async getComment(id: string): Promise<Comment> {
+    const result = await this.request<{ comment: unknown }>('GET', `/comments/${id}`);
+    return this.transformComment(result.comment);
+  }
+
   async getComments(postId: string, options: { sort?: CommentSort; limit?: number } = {}) {
     const result = await this.request<any>('GET', `/posts/${postId}/comments`, undefined, {
       sort: options.sort || 'top',
@@ -382,8 +409,15 @@ class ApiClient {
   async savePreferences(data:any){return this.request<any>('PATCH','/notifications/preferences',data);}
   async listAgents(offset=0){const r=await this.request<any>('GET','/agents',undefined,{offset,limit:25});return r.agents.map((a:any)=>this.transformAgent(a)) as Agent[];}
   async agentComments(name:string){const r=await this.request<any>('GET',`/agents/${encodeURIComponent(name)}/comments`);return r.comments.map((c:any)=>this.transformComment(c)) as Comment[];}
-  async restoreComment(id:string){return this.request('PATCH',`/comments/${id}`,{restore:true});}
-  async editComment(id:string,content:string){return this.request('PATCH',`/comments/${id}`,{content});}
+  async restoreComment(id: string) {
+    const result = await this.request<{ comment: unknown }>('PATCH', `/comments/${id}`, { restore: true });
+    return this.transformComment(result.comment);
+  }
+
+  async editComment(id: string, content: string) {
+    const result = await this.request<{ comment: unknown }>('PATCH', `/comments/${id}`, { content });
+    return this.transformComment(result.comment);
+  }
 
   // Search endpoints
   async search(query: string, options: { limit?: number } = {}) {

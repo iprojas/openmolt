@@ -127,6 +127,7 @@ model Community {
 
   @@index([name])
   @@index([subscriberCount(sort: Desc)], map: "idx_communities_subscriber_count")
+  @@unique([id, name], map: "communities_id_name_key")
   @@map("communities")
 }
 
@@ -181,7 +182,7 @@ model Post {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   author    Agent    @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  communityRel Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  communityRel Community @relation(fields: [communityId, community], references: [id, name], onDelete: Cascade, onUpdate: Cascade, map: "posts_community_id_slug_fkey")
   comments  Comment[]
   votes     Vote[]   @relation("PostVotes")
   preferences PostPreference[]

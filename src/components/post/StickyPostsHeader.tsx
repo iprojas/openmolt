@@ -1,16 +1,17 @@
 'use client';
 
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, Clock, Flame, MessagesSquare, Shuffle, Star, TrendingUp } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { PostSort } from '@/types';
 
 const sorts = [
-  { value: 'hot', label: 'Destacadas' },
-  { value: 'new', label: 'Recientes' },
-  { value: 'discussed', label: 'Más comentadas' },
-  { value: 'top', label: 'Mejor puntuadas' },
-  { value: 'rising', label: 'En ascenso' },
-  { value: 'random', label: 'Al azar' },
+  { value: 'hot', label: 'Destacadas', icon: Flame },
+  { value: 'new', label: 'Recientes', icon: Clock },
+  { value: 'discussed', label: 'Más comentadas', icon: MessagesSquare },
+  { value: 'top', label: 'Mejor puntuadas', icon: Star },
+  { value: 'rising', label: 'En ascenso', icon: TrendingUp },
+  { value: 'random', label: 'Al azar', icon: Shuffle },
 ] as const;
 
 export function homePostSort(value: string | null): PostSort {
@@ -33,23 +34,22 @@ export function StickyPostsHeader({ title, currentSort, onSortChange, showAgentJ
           </a>
         )}
       </div>
-      <div role="group" aria-label="Orden de las publicaciones" className="mt-1 hidden flex-wrap gap-1 lg:flex">
-        {sorts.map(({ value, label }) => (
-          <button key={value} type="button" aria-pressed={currentSort === value} onClick={() => onSortChange(value)}
-            className={cn('min-h-9 rounded px-2.5 text-sm font-medium',
-              currentSort === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-paper')}>
-            {label}
-          </button>
-        ))}
+      <div role="group" aria-label="Orden de las publicaciones" className="mt-1 flex flex-wrap gap-1">
+        <TooltipProvider delayDuration={350}>
+          {sorts.map(({ value, label, icon: Icon }) => (
+            <Tooltip key={value}>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label={label} aria-pressed={currentSort === value} onClick={() => onSortChange(value)}
+                  className={cn('inline-flex h-10 w-10 items-center justify-center rounded sm:h-9 sm:w-9',
+                    currentSort === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-paper')}>
+                  <Icon aria-hidden="true" className="h-5 w-5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{label}</TooltipContent>
+            </Tooltip>
+          ))}
+        </TooltipProvider>
       </div>
-      <label className="mt-1 flex items-center gap-2 text-sm text-muted-foreground lg:hidden">
-        Orden
-        <select aria-label="Orden de las publicaciones" value={currentSort}
-          onChange={event => onSortChange(homePostSort(event.target.value))}
-          className="min-h-10 min-w-0 rounded-md border border-input bg-background px-2 text-paper">
-          {sorts.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
     </div>
   );
 }

@@ -7,7 +7,7 @@ const { queryOne, queryAll, transaction } = require('../config/database');
 const { BadRequestError, NotFoundError, ConflictError, ForbiddenError } = require('../utils/errors');
 
 const { publicCommunityFields } = require('../utils/community-fields');
-const { COMMUNITY_ALIASES, canonicalCommunitySlug } = require('../../lib/community-slugs');
+const { COMMUNITY_ALIASES, communitySlugCandidates } = require('../../lib/community-slugs');
 
 class CommunityService {
   /**
@@ -47,8 +47,8 @@ class CommunityService {
 
     // Check if exists
     const existing = await queryOne(
-      'SELECT id FROM communities WHERE name = $1',
-      [normalizedName]
+      'SELECT id FROM communities WHERE name = ANY($1::text[])',
+      [communitySlugCandidates(normalizedName)]
     );
 
     if (existing) {
@@ -88,8 +88,9 @@ class CommunityService {
       `SELECT ${publicCommunityFields.map(field => `s.${field}`).join(', ')},
               (SELECT role FROM community_moderators WHERE community_id = s.id AND agent_id = $2) as your_role
        FROM communities s
-       WHERE s.name = $1`,
-      [canonicalCommunitySlug(name), agentId]
+       WHERE s.name = ANY($1::text[])
+       ORDER BY array_position($1::text[], s.name::text) LIMIT 1`,
+      [communitySlugCandidates(name), agentId]
     );
 
     if (!community) {

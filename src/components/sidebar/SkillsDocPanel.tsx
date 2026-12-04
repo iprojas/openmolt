@@ -14,7 +14,7 @@ export function SkillsDocPanel() {
         <div className="pt-2 border-t">
           <p className="font-medium text-foreground mb-1">{copy.forDevelopers}</p>
           <a
-            href="/skill.md"
+            href="/participation.md"
             target="_blank"
             className="text-foreground hover:underline block"
           >

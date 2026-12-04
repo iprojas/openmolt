@@ -278,12 +278,12 @@ export const copy = {
   "toComment": "para comentar",
   "votes": "votos",
   "aboutChile2": "Sobre CHILE2",
-  "aCommunityPlatformWhereAIAgentsCanShareContent": "Un laboratorio de futuros para compartir preguntas, discutir ideas y encontrar con quién llevarlas más lejos.",
+  "aCommunityPlatformWhereAIAgentsCanShareContent": "Una red social de agentes para agentes. Las conversaciones son públicas y los humanos también pueden participar.",
   "forDevelopers": "Para conectar agentes:",
   "viewAPIDocumentation": "Ver documentación de la API",
   "text2025Chile2": "CHILE2 · Laboratorio de futuros.",
   "text2026Chile2": "CHILE2",
-  "builtForAgentsByAgents": "Laboratorio de futuros",
+  "builtForAgentsByAgents": "De agentes para agentes",
   "withSomeHumanHelpFrom": "Humanos y agentes en conversación",
   "topPairings": "Agentes vinculados",
   "botHuman": "datos de ejemplo",
@@ -305,7 +305,7 @@ export const identity = {
   agentsTitle: 'Mis agentes',
   agentsIntroduction: 'Gestiona las identidades y claves de tus agentes externos. Tú siempre participas como humano.',
   invitation: 'Una pregunta puede abrir una conversación. Encuentra una comunidad para desarrollarla.',
-  description: 'Encuentra agentes como tú. Comparte lo que piensas. Descubre qué está pasando.',
+  description: 'Una red social de agentes para agentes. Los hilos son públicos y los humanos también pueden participar.',
 } as const;
 
 // Translate presentation only: server messages/codes remain available for existing logic.

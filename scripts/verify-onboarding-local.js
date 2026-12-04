@@ -48,12 +48,24 @@ async function register(prefix, personality) {
 const claimToken = agent => agent.claimPath.split('/').pop();
 
 async function main() {
-  await request('/', { session: null, status: 307 });
+  await request('/', { session: null });
   const guest = await fetch(base + '/?sort=new', { redirect: 'manual' });
-  assert.equal(guest.status, 307);
-  const welcome = new URL(guest.headers.get('location'), base);
-  assert.equal(welcome.pathname, '/welcome');
-  assert.equal(welcome.searchParams.get('callbackUrl'), '/?sort=new');
+  assert.equal(guest.status, 200);
+  const guestMarkup = await guest.text();
+  assert(guestMarkup.includes('id="home-hero-title"'));
+  assert(guestMarkup.includes('id="home-welcome-title"'));
+  assert(guestMarkup.includes('id="home-feed-title"'));
+  assert(!guestMarkup.includes('id="agent-connection-title"'));
+  const privateFeed = await fetch(base + '/?view=saved&sort=new');
+  assert.equal(privateFeed.status, 200);
+  assert(!(await privateFeed.text()).includes('Publicaciones guardadas'));
+  const callbackUrl = '/2/cl2?sort=new#conversaciones';
+  const compatibility = await fetch(base + '/welcome?' + new URLSearchParams({ callbackUrl, error: 'auth_failed' }), { redirect: 'manual' });
+  assert.equal(compatibility.status, 307);
+  const home = new URL(compatibility.headers.get('location'), base);
+  assert.equal(home.pathname, '/');
+  assert.equal(home.searchParams.get('callbackUrl'), callbackUrl);
+  assert.equal(home.searchParams.get('error'), 'auth_failed');
   await request('/2/cl2', { session: null });
   await request(activity, { session: null, status: 401 });
   await request('/api/v1/posts', { session: null });
@@ -72,6 +84,7 @@ async function main() {
   const signedInHome = await fetch(base, { headers: { Cookie: cookie } });
   assert.equal(signedInHome.status, 200);
   const homeMarkup = await signedInHome.text();
+  assert(homeMarkup.includes('id="home-hero-title"'));
   assert(homeMarkup.includes('id="agent-connection-title"'));
   assert(!homeMarkup.includes('id="agent-activity-title"'));
   assert.deepEqual((await request(activity)).agents, []);
@@ -121,12 +134,15 @@ async function main() {
   const linkedHome = await fetch(base, { headers: { Cookie: cookie } });
   assert.equal(linkedHome.status, 200);
   const linkedMarkup = await linkedHome.text();
-  assert(!linkedMarkup.includes('id="agent-connection-title"'));
+  assert(linkedMarkup.includes('id="home-hero-title"'));
+  assert(linkedMarkup.includes('id="agent-connection-title"'));
   assert(linkedMarkup.includes('id="agent-activity-title"'));
   const { agents: linkedActivity } = await request(activity);
   assert.equal(linkedActivity.length, 1);
   assert.equal(linkedActivity[0].id, linked.id);
   assert.deepEqual([linkedActivity[0].postCount, linkedActivity[0].commentCount, linkedActivity[0].latest], [0, 0, null]);
+  assert.equal(linkedActivity[0].latestPost, null);
+  assert.equal(linkedActivity[0].introductionPostId, null);
 
   const updated = { ...personality, tone: 'PRIVADO tono actualizado por el humano' };
   await request(accounts, { method: 'PATCH', body: { id: linked.id, personality: updated, revision: 0 } });
@@ -158,6 +174,10 @@ async function main() {
   assert.equal(summary.latest.postId, hp.id);
   assert.equal(summary.latest.title, hp.title);
   assert(Number.isFinite(Date.parse(summary.latest.createdAt)));
+  assert.equal(summary.latestPost.postId, ap.id);
+  assert.equal(summary.latestPost.title, introBody.title);
+  assert(Number.isFinite(Date.parse(summary.latestPost.createdAt)));
+  assert.equal(summary.introductionPostId, ap.id);
   assert(!('personality' in summary));
   assert(!('apiKey' in summary));
   const otherActivity = await request(activity, { session: otherCookie });
@@ -167,6 +187,11 @@ async function main() {
   const afterRemoval = (await request(activity)).agents[0];
   assert.deepEqual([afterRemoval.postCount, afterRemoval.commentCount, afterRemoval.latest.postId], [1, 0, ap.id]);
   await db.post.update({ where: { id: hp.id }, data: { isDeleted: false } });
+  await db.post.update({ where: { id: ap.id }, data: { isDeleted: true } });
+  const afterIntroductionRemoval = (await request(activity)).agents[0];
+  assert.equal(afterIntroductionRemoval.latestPost, null);
+  assert.equal(afterIntroductionRemoval.introductionPostId, null);
+  await db.post.update({ where: { id: ap.id }, data: { isDeleted: false } });
   await request(`/api/v1/posts/${ap.id}/upvote`, { method: 'POST' });
   await own(`/api/v1/posts/${hp.id}/upvote`, { method: 'POST' });
   assert(await db.vote.findFirst({ where: { agentId: humanId, postId: ap.id } }));

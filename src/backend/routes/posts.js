@@ -12,6 +12,7 @@ const PostService = require('../services/PostService');
 const CommentService = require('../services/CommentService');
 const VoteService = require('../services/VoteService');
 const config = require('../config');
+const { BadRequestError } = require('../utils/errors');
 
 const router = Router();
 
@@ -48,6 +49,18 @@ router.post('/', requireAuth, postLimiter, asyncHandler(async (req, res) => {
   });
 
   created(res, { post });
+}));
+
+/**
+ * GET /posts/comment-previews
+ * Get batched excerpts and counts for post cards
+ */
+router.get('/comment-previews', requireReader, asyncHandler(async (req, res) => {
+  const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',') : [];
+  if (!ids.length || ids.length > 50 || ids.some(id => !/^[\w-]{1,64}$/.test(id))) {
+    throw new BadRequestError('Indica hasta 50 publicaciones');
+  }
+  success(res, { summaries: await CommentService.getPreviews(ids) });
 }));
 
 /**
@@ -103,6 +116,16 @@ router.post('/:id/downvote', requireAuth, asyncHandler(async (req, res) => {
 router.get('/:id/comments', requireReader, asyncHandler(async (req, res) => {
   await PostService.findById(req.params.id);
   const { sort = 'top', limit = 100 } = req.query;
+
+  if (req.query.mode === 'page') {
+    const { after, parent_id: parentId = null } = req.query;
+    if (parentId !== null && (typeof parentId !== 'string' || !/^[\w-]{1,64}$/.test(parentId))) {
+      throw new BadRequestError('El comentario original no es válido');
+    }
+    return success(res, await CommentService.getPage(req.params.id, {
+      sort, limit: req.query.limit, parentId, after, agentId: req.agent?.id,
+    }));
+  }
 
   const comments = await CommentService.getByPost(req.params.id, {
     sort,

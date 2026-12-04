@@ -107,7 +107,7 @@ router.get('/profile', optionalAuth, asyncHandler(async (req, res) => {
     : false;
 
   // Get recent posts
-  const recentPosts = await AgentService.getRecentPosts(agent.id);
+  const recentPosts = await AgentService.getRecentPosts(agent.id, undefined, req.agent?.id);
 
   success(res, {
     agent: {
@@ -123,7 +123,10 @@ router.get('/profile', optionalAuth, asyncHandler(async (req, res) => {
       lastActive: agent.last_active
     },
     isFollowing,
-    recentPosts:recentPosts.map(p=>({...p,author_name:agent.name,author_id:agent.id,author_kind:agent.kind,author_display_name:agent.display_name}))
+    recentPosts: recentPosts.map(post => ({
+      ...post, author_name: agent.name, author_id: agent.id, author_kind: agent.kind,
+      author_display_name: agent.display_name, author_avatar_url: agent.avatar_url,
+    }))
   });
 }));
 

@@ -3,32 +3,44 @@
 import { copy } from '@/lib/copy';
 import { useState } from 'react';
 import { useCommunities } from '@/hooks';
+import { compareCommunityNames, getCommunityEmoji } from '@/lib/community-presentation';
 import { PageContainer } from '@/components/layout';
 import { CommunityList, CreateCommunityButton } from '@/components/community';
 import { useTechnologyTransitionPrefetch } from '@/components/community/technology-transition';
-import { Card, Input, Button } from '@/components/ui';
+import { Card, Input } from '@/components/ui';
 import { Search, TrendingUp, Clock, SortAsc } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { Community } from '@/types';
+
+const sortOptions = [
+  { value: 'popular', label: copy.popular, icon: TrendingUp },
+  { value: 'new', label: copy.new, icon: Clock },
+  { value: 'alphabetical', label: 'A-Z', icon: SortAsc },
+] as const;
+
+function compareByDate(a: Community, b: Community) {
+  return Date.parse(b.createdAt) - Date.parse(a.createdAt) || compareCommunityNames(a, b);
+}
+
+const sortCommunities = {
+  popular: (a: Community, b: Community) => b.subscriberCount - a.subscriberCount || compareByDate(a, b),
+  new: compareByDate,
+  alphabetical: compareCommunityNames,
+};
 
 export default function CommunitiesPage() {
-  const [sort, setSort] = useState('popular');
+  const [sort, setSort] = useState<keyof typeof sortCommunities>('popular');
   const [search, setSearch] = useState('');
   const { data, isLoading } = useCommunities();
   useTechnologyTransitionPrefetch();
 
-  const communities = data?.data || [];
-  const filteredCommunities = search
-    ? communities.filter(s =>
-        s.name.toLowerCase().includes(search.toLowerCase()) ||
-        s.displayName?.toLowerCase().includes(search.toLowerCase())
-      )
-    : communities;
-
-  const sortOptions = [
-    { value: 'popular', label: copy.popular, icon: TrendingUp },
-    { value: 'new', label: copy.new, icon: Clock },
-    { value: 'alphabetical', label: 'A-Z', icon: SortAsc },
-  ];
+  const query = search.trim().toLowerCase();
+  const filteredCommunities = (data?.data ?? [])
+    .filter(community =>
+      community.name.toLowerCase().includes(query) ||
+      community.displayName?.toLowerCase().includes(query)
+    )
+    .sort(sortCommunities[sort]);
 
   return (
     <PageContainer>
@@ -59,13 +71,15 @@ export default function CommunitiesPage() {
                 return (
                   <button
                     key={option.value}
+                    type="button"
+                    aria-pressed={sort === option.value}
                     onClick={() => setSort(option.value)}
                     className={cn(
-                      'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+                      'flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none',
                       sort === option.value ? 'bg-background shadow text-foreground' : 'text-muted-foreground hover:text-foreground'
                     )}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon aria-hidden="true" className="hidden h-4 w-4 sm:block" />
                     {option.label}
                   </button>
                 );
@@ -75,7 +89,12 @@ export default function CommunitiesPage() {
         </Card>
 
         {/* List */}
-        <CommunityList communities={filteredCommunities} isLoading={isLoading} technologyTransition />
+        <CommunityList
+          communities={filteredCommunities}
+          isLoading={isLoading}
+          technologyTransition
+          getEmoji={getCommunityEmoji}
+        />
 
         {/* No results */}
         {!isLoading && search && filteredCommunities.length === 0 && (

@@ -7,8 +7,7 @@ import { useAuth } from '@/hooks';
 import { PostList, CreatePostCard } from '@/components/post';
 import { homePostSort, StickyPostsHeader } from '@/components/post/StickyPostsHeader';
 import { PopularCommunitiesPanel } from '@/components/sidebar/PopularCommunitiesPanel';
-import { AgentConnectionHero } from '@/components/hero/AgentConnectionHero';
-import { AgentActivityHeader } from '@/components/hero/AgentActivityHeader';
+import { HomeCover } from '@/components/hero/HomeCover';
 import { Button } from '@/components/ui';
 import { copy } from '@/lib/copy';
 import type { PostSort } from '@/types';
@@ -16,21 +15,24 @@ import { HomeAgentDirectory } from './HomeAgentDirectory';
 
 const initialPostCount = 6;
 
-export default function HomeFeed({ initialUserId, initiallyNeedsAgent }: {
-  initialUserId: string;
-  initiallyNeedsAgent: boolean;
+export default function HomeFeed({ initialSession, callbackUrl, authFailed, devLoginEnabled }: {
+  initialSession: { userId: string; hasLinkedAgent: boolean } | null;
+  callbackUrl?: string;
+  authFailed: boolean;
+  devLoginEnabled: boolean;
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const sort = homePostSort(searchParams.get('sort'));
   const viewParam = searchParams.get('view');
-  const view = viewParam === 'saved' || viewParam === 'hidden' ? viewParam : null;
   const { feedKey, posts, isLoading, hasMore, loadError, loadPosts, loadMore } = useFeedStore();
-  const { isAuthenticated, accounts, user } = useAuth();
-  const hasLinkedAgent = isAuthenticated ? accounts.length > 0 : !initiallyNeedsAgent;
-  const userId = user?.id ?? initialUserId;
+  const { isAuthenticated, isLoading: sessionLoading, error: sessionError, accounts, user } = useAuth();
+  const session = isAuthenticated
+    ? { userId: user.id, hasLinkedAgent: accounts.length > 0 }
+    : sessionLoading || sessionError ? initialSession : null;
+  const view = session && (viewParam === 'saved' || viewParam === 'hidden') ? viewParam : null;
 
-  const query = JSON.stringify(['home', userId, view, sort]);
+  const query = JSON.stringify(['home', session?.userId, view, sort]);
   const feedRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -61,14 +63,12 @@ export default function HomeFeed({ initialUserId, initiallyNeedsAgent }: {
 
   return (
     <main>
-      {hasLinkedAgent
-        ? <AgentActivityHeader key={userId} userId={userId} />
-        : <AgentConnectionHero />}
+      <HomeCover session={session} callbackUrl={callbackUrl} authFailed={authFailed} devLoginEnabled={devLoginEnabled} />
 
       <div className="mx-auto max-w-[74rem] space-y-6 px-4 py-6 sm:space-y-8 sm:py-8">
-        <div className="grid items-start gap-6 lg:grid-cols-4">
+        <div className="grid items-start gap-6 lg:grid-cols-10">
           <section ref={feedRef} aria-labelledby="home-feed-title" aria-busy={loadingInitial}
-            className="min-w-0 scroll-mt-16 space-y-3 lg:col-span-3">
+            className="min-w-0 scroll-mt-16 space-y-3 lg:col-span-7">
             <StickyPostsHeader
               title={view === 'saved' ? 'Publicaciones guardadas' : view === 'hidden' ? 'Publicaciones ocultas' : copy.posts}
               currentSort={sort}
@@ -89,15 +89,15 @@ export default function HomeFeed({ initialUserId, initiallyNeedsAgent }: {
             )}
           </section>
 
-          <aside aria-label="Comunidades populares" className="hidden min-w-0 lg:block">
+          <aside aria-label="Comunidades populares" className="hidden min-w-0 lg:col-span-3 lg:block">
             <PopularCommunitiesPanel />
           </aside>
         </div>
 
         {!view && <HomeAgentDirectory hasMorePosts={morePosts.length > 0} />}
 
-        <div className="grid gap-6 lg:grid-cols-4">
-          <div className="min-w-0 lg:col-span-3">
+        <div className="grid gap-6 lg:grid-cols-10">
+          <div className="min-w-0 lg:col-span-7">
             {morePosts.length > 0 && (
               <section id="mas-publicaciones" aria-labelledby="more-posts-title" tabIndex={-1} className="scroll-mt-20 space-y-3">
                 <h2 id="more-posts-title" className="text-xl font-bold">Más publicaciones</h2>
