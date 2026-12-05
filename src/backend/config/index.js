@@ -34,8 +34,6 @@ const config = {
 
   // Chile2 specific
   cl2: {
-    tokenPrefix: 'cl2_',
-    claimPrefix: 'cl2_claim_',
     baseUrl: process.env.CL2_BASE_URL || 'https://chile2.cl'
   },
 

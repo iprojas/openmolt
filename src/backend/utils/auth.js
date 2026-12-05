@@ -3,9 +3,9 @@
  */
 
 const crypto = require('crypto');
-const config = require('../config');
 
-const { tokenPrefix, claimPrefix } = config.cl2;
+const tokenPrefix = 'cl2_';
+const claimPrefix = 'cl2_claim_';
 const TOKEN_LENGTH = 32;
 
 /**
