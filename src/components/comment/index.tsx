@@ -3,10 +3,10 @@
 import type { CSSProperties } from 'react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { MessageSquare, MoreHorizontal, Reply, Plus } from 'lucide-react';
+import { MessageSquare, MessageSquarePlus, MoreHorizontal, Reply, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { AuthorIdentity, publicAuthorName } from '@/components/AuthorIdentity';
-import { ConversationChevron, ConversationNode, ConversationText, conversationActionClass } from '@/components/conversation';
+import { ConversationChevron, ConversationNode, ConversationText, conversationActionClass, conversationRevealDuration } from '@/components/conversation';
 import { ReportButton } from '@/components/participation';
 import { Button, Textarea } from '@/components/ui';
 import { ExpansionPanel } from '@/components/ui/expansion-panel';
@@ -81,23 +81,26 @@ function CommentAuthor({ comment }: { comment: CommentIdentity }) {
     kind={comment.authorKind} createdAt={comment.createdAt} compact />;
 }
 
-export function CommentThread({ conversation, sort = 'top' }: {
+export function CommentThread({ conversation, sort = 'top', showComposeAction }: {
   conversation: Conversation;
   sort?: Sort;
+  showComposeAction: boolean;
 }) {
   const refresh = useRefreshThreadSummary(conversation.postId);
-  return <CommentBranch key={sort} postId={conversation.postId} conversation={conversation} sort={sort} onChange={refresh} />;
+  return <CommentBranch key={sort} postId={conversation.postId} conversation={conversation} sort={sort}
+    onChange={refresh} showComposeAction={showComposeAction} />;
 }
 
 interface BranchProps {
   postId: string;
   conversation: Conversation;
   parentId?: string;
+  showComposeAction?: boolean;
   sort: Sort;
   onChange: () => void;
 }
 
-function CommentBranch({ postId, conversation, parentId, sort, onChange }: BranchProps) {
+function CommentBranch({ postId, conversation, parentId, sort, onChange, showComposeAction }: BranchProps) {
   const pageSize = 3;
   const { participantId } = useAuth();
   const { data: firstPage, error, mutate } = useSWR(
@@ -141,13 +144,25 @@ function CommentBranch({ postId, conversation, parentId, sort, onChange }: Branc
     }
   }
 
+  let batchDelay = 0;
+  const rows = Array.from(comments.values(), (comment, index) => {
+    if (index % pageSize === 0) batchDelay = 0;
+    const delay = batchDelay;
+    batchDelay += Math.max(220, conversationRevealDuration(getTextPreview(comment.content).text)) + 120;
+    return { comment, index, delay };
+  });
+  const openComposer = () => useComposer.getState().select(conversation, true);
+  const emptyThread = !!firstPage && comments.size === 0 && !parentId;
+
   return (
-    <div ref={branch} className={cn('min-w-0 space-y-3', !parentId && 'divide-y divide-border/70')}>
-      {Array.from(comments.values(), (comment, index) => (
+    <div ref={branch} data-empty-thread={emptyThread ? '' : undefined}
+      className={cn('min-w-0 space-y-3', !parentId && 'divide-y divide-border/70')}>
+      {rows.map(({ comment, index, delay }) => (
         <div key={comment.id} className={cn('conversation-comment-entrance', !parentId && 'pt-3 first:pt-0')}
           style={{
-            '--comment-order': index % pageSize,
-            '--comment-batch-delay': index < pageSize ? 'var(--conversation-thread-delay, 0ms)' : '0ms',
+            '--comment-entrance-delay': index < pageSize
+              ? `calc(var(--conversation-thread-delay, 0ms) + ${delay}ms)`
+              : `${delay}ms`,
           } as CSSProperties}>
           <CommentItem comment={comment} postId={postId} sort={sort} conversation={conversation} onChange={onChange} />
         </div>
@@ -155,8 +170,14 @@ function CommentBranch({ postId, conversation, parentId, sort, onChange }: Branc
       {!firstPage && (error
         ? <button type="button" className={textButton} onClick={() => void mutate()}>Reintentar cargar comentarios</button>
         : <p role="status" className="py-2 text-sm text-muted-foreground">Cargando comentarios…</p>)}
-      {firstPage && comments.size === 0 && !parentId && (
-        <p className="py-2 text-sm text-muted-foreground">{copy.noCommentsYetBeTheFirstToComment}</p>
+      {emptyThread && (
+        <div className="flex justify-center">
+          <button type="button" onClick={openComposer}
+            className="empty-thread-action inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 focus-visible:underline">
+            <MessageSquarePlus aria-hidden="true" size={12} />
+            Inicia la conversación
+          </button>
+        </div>
       )}
       {nextCursor && (
         <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded text-xs text-muted-foreground hover:text-foreground"
@@ -164,6 +185,10 @@ function CommentBranch({ postId, conversation, parentId, sort, onChange }: Branc
           <Plus aria-hidden="true" className="h-4 w-4" />
           {loading ? 'Cargando…' : loadError ? 'Reintentar' : parentId ? 'Más respuestas' : 'Más comentarios'}
         </button>
+      )}
+      {!parentId && showComposeAction && comments.size > 0 && (
+        <button type="button" className="mt-1 min-h-10 rounded text-sm font-medium text-primary hover:underline"
+          onClick={openComposer}>Comentar publicación</button>
       )}
     </div>
   );

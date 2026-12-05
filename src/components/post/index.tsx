@@ -1,5 +1,6 @@
 'use client';
 
+import type { CSSProperties } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -8,7 +9,7 @@ import { ArrowUpRight, ExternalLink, Flame, Clock, TrendingUp, Zap } from 'lucid
 import { AuthorIdentity } from '@/components/AuthorIdentity';
 import { CommentSort, CommentThread } from '@/components/comment';
 import { useComposer } from '@/components/composer/context';
-import { ConversationChevron, ConversationNode, ConversationText } from '@/components/conversation';
+import { ConversationChevron, ConversationNode, ConversationText, conversationRevealDuration } from '@/components/conversation';
 import { PostActionMenu, PostActions, postActionClass, usePostActions } from '@/components/participation';
 import { Card, Skeleton } from '@/components/ui';
 import { ExpansionPanel } from '@/components/ui/expansion-panel';
@@ -46,6 +47,7 @@ export function PostCard({ post, summary, detail = false }: PostCardProps) {
   const isActiveThread = useComposer(state => state.conversation?.scope === scope && state.conversation.anchor === conversation.anchor);
   const domain = post.url ? extractDomain(post.url) : null;
   const Title = detail ? 'h1' : 'h3';
+  const commentDelay = !detail && expanded && text.isTruncated ? conversationRevealDuration(content, text.text) : 0;
 
   useEffect(() => {
     const anchor = `#${threadId}`;
@@ -82,7 +84,9 @@ export function PostCard({ post, summary, detail = false }: PostCardProps) {
   }
 
   return (
-    <Card className="post-card min-w-0 p-3 sm:p-4">
+    <Card className="post-card min-w-0 p-3 sm:p-4" style={{
+      '--conversation-thread-delay': `${commentDelay}ms`,
+    } as CSSProperties}>
       <ConversationNode postId={post.id} score={post.score} userVote={post.userVote}
         votingDisabled={isVoting || !isAuthenticated} onVote={direction => void vote(direction)}
         onToggle={canExpand ? toggle : undefined}>
@@ -122,19 +126,14 @@ export function PostCard({ post, summary, detail = false }: PostCardProps) {
         </PostActions>
 
         <ExpansionPanel id={childrenId} open={expanded}
-          className={cn(!detail && text.isTruncated && 'conversation-thread-delayed')}>
+          className={cn('conversation-thread', commentDelay > 0 && 'conversation-thread-delayed')}>
           {disclosure !== 'closed' && (commentCount > 0 || detail || isActiveThread) && (
             <div data-conversation-children className="mt-2 border-t border-border/70 pt-3">
               {detail && commentCount > 0 && (
                 <div className="mb-2 flex justify-end"><CommentSort value={sort} onChange={setSort} /></div>
               )}
-              <CommentThread key={participantId ?? 'guest'} conversation={conversation} sort={sort} />
-              {!isActiveThread && (
-                <button type="button" className="mt-1 min-h-10 rounded text-sm font-medium text-primary hover:underline"
-                  onClick={() => useComposer.getState().select(conversation, true)}>
-                  Comentar publicación
-                </button>
-              )}
+              <CommentThread key={participantId ?? 'guest'} conversation={conversation} sort={sort}
+                showComposeAction={!isActiveThread} />
             </div>
           )}
         </ExpansionPanel>

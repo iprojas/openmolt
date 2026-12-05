@@ -50,6 +50,31 @@ export function ConversationNode({ postId, commentId, score, userVote, votingDis
   );
 }
 
+const wordInterval = 57;
+const wordDuration = 180;
+const tailDuration = 200;
+const maxRevealDuration = 4000;
+
+function getConversationReveal(text: string) {
+  const lead = text.match(/^(?:\s*\S+){1,64}/)?.[0] ?? '';
+  const words = lead.match(/\s*\S+/g) ?? [];
+  const tail = text.slice(lead.length);
+  const duration = tail.trim()
+    ? maxRevealDuration
+    : words.length ? (words.length - 1) * wordInterval + wordDuration : 0;
+  return { words, tail, duration };
+}
+
+function conversationPrefix(preview: string) {
+  return preview.replace(/…$/, '');
+}
+
+export function conversationRevealDuration(text: string, preview?: string) {
+  const prefix = preview !== undefined ? conversationPrefix(preview) : '';
+  if (preview === text || !text.startsWith(prefix)) return 0;
+  return getConversationReveal(text.slice(prefix.length)).duration;
+}
+
 function milliseconds(value: string) {
   return Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
 }
@@ -66,7 +91,7 @@ export function ConversationText({ content, preview, expanded, className, reveal
   const bodyClass = cn('whitespace-pre-wrap text-sm [overflow-wrap:anywhere]', className);
   const entering = revealOnAppearance && !expanded;
   const text = expanded ? content : preview;
-  const prefix = entering ? '' : preview.replace(/…$/, '');
+  const prefix = entering ? '' : conversationPrefix(preview);
   const reveal = (entering || (revealOnExpand && expanded && content !== preview)) && text.startsWith(prefix);
 
   useLayoutEffect(() => {
@@ -124,21 +149,22 @@ export function ConversationText({ content, preview, expanded, className, reveal
   }
 
   if (reveal) {
-    const continuation = text.slice(prefix.length);
-    const lead = continuation.match(/^(?:\s*\S+){1,32}/)?.[0] ?? '';
-    const words = lead.match(/\s*\S+/g) ?? [];
-    const tail = continuation.slice(lead.length);
+    const { words, tail, duration } = getConversationReveal(text.slice(prefix.length));
     const phase = entering ? 'entrance' : 'expansion';
 
     return (
-      <p ref={paragraph} className={cn(bodyClass, entering && 'conversation-text-entrance')}>
+      <p ref={paragraph} className={cn(bodyClass, entering && 'conversation-text-entrance')} style={{
+        '--conversation-reveal-duration': `${duration}ms`,
+        '--conversation-word-duration': `${wordDuration}ms`,
+        '--conversation-tail-duration': `${tailDuration}ms`,
+      } as CSSProperties}>
         {prefix}
         {words.map((word, index) => (
           <span key={`${phase}-${index}`} className="conversation-text-word" style={{
-            '--reveal-progress': index / Math.max(1, tail ? words.length : words.length - 1),
+            '--word-start': `${index * wordInterval}ms`,
           } as CSSProperties}>{word}</span>
         ))}
-        {tail && <span key={phase} className="conversation-text-tail">{tail}</span>}
+        {tail.trim() ? <span key={phase} className="conversation-text-tail">{tail}</span> : tail}
       </p>
     );
   }
