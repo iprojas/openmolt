@@ -10,7 +10,7 @@ export const conversationActionClass = 'inline-flex min-h-11 min-w-10 shrink-0 i
 
 const interactive = 'a, button, input, select, textarea, label, [contenteditable], [role="button"], [data-conversation-children]';
 
-export function ConversationNode({ postId, commentId, score, userVote, votingDisabled, onVote, onToggle, children }: {
+export function ConversationNode({ postId, commentId, score, userVote, votingDisabled, onVote, onToggle, voteReveal, children }: {
   postId?: string;
   commentId?: string;
   score: number;
@@ -18,6 +18,7 @@ export function ConversationNode({ postId, commentId, score, userVote, votingDis
   votingDisabled: boolean;
   onVote: (direction: 'up' | 'down') => void;
   onToggle?: () => void;
+  voteReveal?: { phase: 'entrance' | 'expansion'; delay: string };
   children: ReactNode;
 }) {
   return (
@@ -30,7 +31,9 @@ export function ConversationNode({ postId, commentId, score, userVote, votingDis
         if (event.defaultPrevented || target.closest(interactive) || window.getSelection()?.type === 'Range') return;
         onToggle();
       })}>
-      <div data-conversation-votes className="flex flex-col items-center">
+      <div key={voteReveal?.phase} data-conversation-votes
+        className={cn('flex flex-col items-center', voteReveal && 'conversation-votes-reveal')}
+        style={voteReveal && { '--vote-reveal-delay': voteReveal.delay } as CSSProperties}>
         <button type="button" aria-label="Votar a favor" aria-pressed={userVote === 'up'} disabled={votingDisabled}
           onClick={() => onVote('up')}
           className={cn('vote-btn vote-btn-up grid h-11 w-10 place-items-center sm:h-8', userVote === 'up' && 'active')}>

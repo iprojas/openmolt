@@ -127,13 +127,13 @@ export function PostCard({ post, summary, detail = false }: PostCardProps) {
 
         <ExpansionPanel id={childrenId} open={expanded}
           className={cn('conversation-thread', commentDelay > 0 && 'conversation-thread-delayed')}>
-          {disclosure !== 'closed' && (commentCount > 0 || detail || isActiveThread) && (
+          {disclosure !== 'closed' && (
             <div data-conversation-children className="mt-2 border-t border-border/70 pt-3">
               {detail && commentCount > 0 && (
                 <div className="mb-2 flex justify-end"><CommentSort value={sort} onChange={setSort} /></div>
               )}
               <CommentThread key={participantId ?? 'guest'} conversation={conversation} sort={sort}
-                showComposeAction={!isActiveThread} />
+                showComposeAction={!isActiveThread} open={expanded} />
             </div>
           )}
         </ExpansionPanel>

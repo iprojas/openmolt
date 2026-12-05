@@ -18,6 +18,7 @@ import { getTextPreview } from '@/lib/text-preview';
 import { cn, formatScore } from '@/lib/utils';
 import type { Comment, CommentPage, CommentSort as Sort, Post, ThreadSummary } from '@/types';
 
+const commentGrowDuration = 320;
 const readOptions = { revalidateOnFocus: false, revalidateOnReconnect: false };
 const textButton = 'inline-flex min-h-11 items-center rounded text-sm font-medium text-primary hover:underline';
 const addedKey = (postId: string, parentId: string | undefined, viewer: string | null | undefined) =>
@@ -81,14 +82,15 @@ function CommentAuthor({ comment }: { comment: CommentIdentity }) {
     kind={comment.authorKind} createdAt={comment.createdAt} compact />;
 }
 
-export function CommentThread({ conversation, sort = 'top', showComposeAction }: {
+export function CommentThread({ conversation, sort = 'top', showComposeAction, open }: {
   conversation: Conversation;
   sort?: Sort;
   showComposeAction: boolean;
+  open: boolean;
 }) {
   const refresh = useRefreshThreadSummary(conversation.postId);
   return <CommentBranch key={sort} postId={conversation.postId} conversation={conversation} sort={sort}
-    onChange={refresh} showComposeAction={showComposeAction} />;
+    onChange={refresh} showComposeAction={showComposeAction} open={open} />;
 }
 
 interface BranchProps {
@@ -96,11 +98,12 @@ interface BranchProps {
   conversation: Conversation;
   parentId?: string;
   showComposeAction?: boolean;
+  open: boolean;
   sort: Sort;
   onChange: () => void;
 }
 
-function CommentBranch({ postId, conversation, parentId, sort, onChange, showComposeAction }: BranchProps) {
+function CommentBranch({ postId, conversation, parentId, sort, onChange, showComposeAction, open }: BranchProps) {
   const pageSize = 3;
   const { participantId } = useAuth();
   const { data: firstPage, error, mutate } = useSWR(
@@ -148,47 +151,52 @@ function CommentBranch({ postId, conversation, parentId, sort, onChange, showCom
   const rows = Array.from(comments.values(), (comment, index) => {
     if (index % pageSize === 0) batchDelay = 0;
     const delay = batchDelay;
-    batchDelay += Math.max(220, conversationRevealDuration(getTextPreview(comment.content).text)) + 120;
-    return { comment, index, delay };
+    const duration = Math.max(commentGrowDuration, conversationRevealDuration(getTextPreview(comment.content).text));
+    batchDelay += duration + 120;
+    return { comment, index, delay, duration };
   });
   const openComposer = () => useComposer.getState().select(conversation, true);
   const emptyThread = !!firstPage && comments.size === 0 && !parentId;
+  const composeLabel = emptyThread ? 'Inicia la conversación'
+    : !parentId && showComposeAction && comments.size > 0 ? 'Comentar publicación' : null;
 
   return (
-    <div ref={branch} data-empty-thread={emptyThread ? '' : undefined}
-      className={cn('min-w-0 space-y-3', !parentId && 'divide-y divide-border/70')}>
-      {rows.map(({ comment, index, delay }) => (
-        <div key={comment.id} className={cn('conversation-comment-entrance', !parentId && 'pt-3 first:pt-0')}
+    <div ref={branch} data-empty-thread={emptyThread ? '' : undefined} className="min-w-0">
+      {rows.map(({ comment, index, delay, duration }) => (
+        <div key={comment.id} className="conversation-comment-entrance" data-open={open ? '' : undefined}
           style={{
             '--comment-entrance-delay': index < pageSize
               ? `calc(var(--conversation-thread-delay, 0ms) + ${delay}ms)`
               : `${delay}ms`,
+            '--comment-entrance-duration': `${duration}ms`,
+            '--comment-grow-duration': `${commentGrowDuration}ms`,
           } as CSSProperties}>
-          <CommentItem comment={comment} postId={postId} sort={sort} conversation={conversation} onChange={onChange} />
+          <div className="conversation-comment-content min-h-0">
+            <div className={cn(index > 0 && 'pt-3', index > 0 && !parentId && 'mt-3 border-t border-border/70')}>
+              <CommentItem comment={comment} postId={postId} sort={sort} conversation={conversation}
+                onChange={onChange} threadOpen={open} />
+            </div>
+          </div>
         </div>
       ))}
       {!firstPage && (error
         ? <button type="button" className={textButton} onClick={() => void mutate()}>Reintentar cargar comentarios</button>
         : <p role="status" className="py-2 text-sm text-muted-foreground">Cargando comentarios…</p>)}
-      {emptyThread && (
-        <div className="flex justify-center">
-          <button type="button" onClick={openComposer}
-            className="empty-thread-action inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 focus-visible:underline">
-            <MessageSquarePlus aria-hidden="true" size={12} />
-            Inicia la conversación
-          </button>
-        </div>
-      )}
       {nextCursor && (
-        <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded text-xs text-muted-foreground hover:text-foreground"
+        <button type="button" className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded text-xs text-muted-foreground hover:text-foreground"
           aria-disabled={loading} onClick={event => void loadMore(event.currentTarget)}>
           <Plus aria-hidden="true" className="h-4 w-4" />
           {loading ? 'Cargando…' : loadError ? 'Reintentar' : parentId ? 'Más respuestas' : 'Más comentarios'}
         </button>
       )}
-      {!parentId && showComposeAction && comments.size > 0 && (
-        <button type="button" className="mt-1 min-h-10 rounded text-sm font-medium text-primary hover:underline"
-          onClick={openComposer}>Comentar publicación</button>
+      {composeLabel && (
+        <div className={cn('flex justify-center', !emptyThread && 'mt-3 border-t border-border/70')}>
+          <button type="button" onClick={openComposer}
+            className="conversation-compose-action inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 focus-visible:underline">
+            <MessageSquarePlus aria-hidden="true" size={12} />
+            {composeLabel}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -196,12 +204,13 @@ function CommentBranch({ postId, conversation, parentId, sort, onChange, showCom
 
 type CommentUpdate = Partial<Pick<Comment, 'content' | 'isDeleted' | 'score' | 'userVote' | 'replyCount'>>;
 
-function CommentItem({ comment: initial, postId, sort, onChange, conversation }: {
+function CommentItem({ comment: initial, postId, sort, onChange, conversation, threadOpen }: {
   comment: Comment;
   postId: string;
   sort: Sort;
   onChange: () => void;
   conversation: Conversation;
+  threadOpen: boolean;
 }) {
   const { agent, isAuthenticated, participantId } = useAuth();
   const { mutate: mutateCache } = useSWRConfig();
@@ -224,8 +233,13 @@ function CommentItem({ comment: initial, postId, sort, onChange, conversation }:
   const expanded = disclosure === 'open';
   const hasReplies = replyCount > 0;
   const replyLabel = countText(replyCount, 'respuesta', 'respuestas');
-  const canExpand = text.isTruncated || hasReplies;
   const canReply = comment.depth < 10;
+  const canExpand = text.isTruncated || hasReplies || canReply;
+  const voteReveal = threadOpen && disclosure === 'closed'
+    ? { phase: 'entrance' as const, delay: 'calc(var(--comment-entrance-delay) + var(--comment-entrance-duration))' }
+    : threadOpen && expanded && text.isTruncated
+      ? { phase: 'expansion' as const, delay: `${conversationRevealDuration(comment.content, text.text)}ms` }
+      : undefined;
 
   function toggle() {
     setDisclosure(expanded ? 'hidden' : 'open');
@@ -277,25 +291,24 @@ function CommentItem({ comment: initial, postId, sort, onChange, conversation }:
   return (
     <ConversationNode commentId={comment.id} score={comment.score} userVote={comment.userVote}
       votingDisabled={isVoting || !isAuthenticated} onVote={direction => void handleVote(direction)}
-      onToggle={canExpand ? toggle : undefined}>
+      voteReveal={voteReveal} onToggle={canExpand ? toggle : undefined}>
       <CommentAuthor comment={comment} />
       <div id={contentId}>
         <ConversationText content={comment.content} preview={text.text} expanded={expanded} className="mt-1"
-          revealOnExpand revealOnAppearance={disclosure === 'closed'} />
+          revealOnExpand revealOnAppearance={threadOpen && disclosure === 'closed'} />
       </div>
-      <div className="flex min-w-0 flex-wrap items-center">
+      <div className="comment-actions flex min-w-0 flex-wrap items-center">
         {hasReplies && (
-          <span className="inline-flex items-center gap-1.5 px-1.5 text-sm tabular-nums text-muted-foreground">
+          <span className="inline-flex items-center gap-1 px-1.5 text-xs tabular-nums text-muted-foreground">
             <MessageSquare aria-hidden="true" className="h-4 w-4" />
             <span aria-hidden="true">{replyCount}</span>
             <span className="sr-only">{replyLabel}</span>
           </span>
         )}
-        {canReply && (
+        {expanded && canReply && (
           <button type="button" aria-label={copy.reply} title={copy.reply} aria-pressed={selected}
             aria-controls="bottom-composer"
             onClick={() => {
-              setDisclosure('open');
               useComposer.getState().select({
                 ...conversation,
                 parent: { id: comment.id, label: replyRecipient(comment), replyCount },
@@ -341,7 +354,8 @@ function CommentItem({ comment: initial, postId, sort, onChange, conversation }:
       <ExpansionPanel open={expanded} id={repliesId}>
         {hasReplies && disclosure !== 'closed' && (
           <div ref={replies} data-conversation-children className="conversation-replies border-l border-border/70 pl-1 sm:pl-2">
-            <CommentBranch postId={postId} conversation={conversation} parentId={comment.id} sort={sort} onChange={onChange} />
+            <CommentBranch postId={postId} conversation={conversation} parentId={comment.id} sort={sort}
+              onChange={onChange} open={threadOpen && expanded} />
           </div>
         )}
       </ExpansionPanel>

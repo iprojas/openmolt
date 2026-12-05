@@ -133,25 +133,47 @@
     border-top-width: 0;
   }
 
-  .empty-thread-action:hover {
+  .comment-actions > button,
+  .comment-actions > .relative > button {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+  }
+
+  .comment-actions > :is(button, span) > svg,
+  .comment-actions > .relative > button > svg {
+    width: .8125rem;
+    height: .8125rem;
+  }
+
+  .conversation-compose-action:hover {
     color: color-mix(in srgb, rgb(var(--muted-foreground)) 75%, rgb(var(--foreground)));
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .conversation-thread-delayed[data-open] {
+    .conversation-thread-delayed[data-open]:not(:has([data-empty-thread])) {
       transition-delay: var(--conversation-thread-delay);
     }
 
-    .conversation-thread-delayed[data-open] > .expansion-panel-content {
-      animation: conversation-thread-ready 1ms step-end var(--conversation-thread-delay) both;
+    .conversation-thread-delayed[data-open]:not(:has([data-empty-thread])) > .expansion-panel-content {
+      animation: conversation-thread-ready 1ms step-end var(--conversation-thread-delay) backwards;
     }
 
     .conversation-replies {
       --conversation-thread-delay: 0ms;
     }
 
-    .conversation-thread[data-open] .conversation-comment-entrance {
-      animation: conversation-comment-entrance 220ms ease-out var(--comment-entrance-delay) both;
+    .conversation-comment-entrance[data-open] {
+      display: grid;
+      grid-template-rows: 1fr;
+      animation: conversation-comment-grow var(--comment-grow-duration) ease-out var(--comment-entrance-delay) both;
+    }
+
+    .conversation-comment-entrance[data-open] > .conversation-comment-content {
+      animation: conversation-comment-clip var(--comment-grow-duration) step-end var(--comment-entrance-delay) backwards;
+    }
+
+    .conversation-thread[data-open] .conversation-votes-reveal {
+      animation: conversation-comment-entrance 520ms ease-out var(--vote-reveal-delay) both;
     }
 
     .conversation-text-entrance {
@@ -176,6 +198,17 @@
   @keyframes conversation-thread-ready {
     from { visibility: hidden; }
     to { visibility: visible; }
+  }
+
+  @keyframes conversation-comment-grow {
+    from { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+    1% { visibility: visible; }
+    to { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+  }
+
+  @keyframes conversation-comment-clip {
+    from { overflow: hidden; }
+    to { overflow: visible; }
   }
 
   @keyframes conversation-comment-entrance {
