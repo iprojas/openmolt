@@ -47,13 +47,13 @@ export function EditorialForm({ communities }: {
     }
   }
 
-  if (!path) return <p>No hay comunidades disponibles.</p>;
+  if (!path) return <p>No hay espacios .cl/2 disponibles.</p>;
 
   return (
     <Card className="p-5">
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
         <label className="block space-y-1">
-          <span>Comunidad</span>
+          <span>Espacio .cl/2</span>
           <select className="block w-full rounded-md border bg-background p-2" value={name} disabled={saving}
             onChange={event => { setName(event.target.value); setDraft(null); setMessage(null); }}>
             {communities.map(community => (

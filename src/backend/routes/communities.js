@@ -52,15 +52,20 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
  */
 router.get('/:name', requireReader, asyncHandler(async (req, res) => {
   const community = await CommunityService.findByName(req.params.name, req.agent?.id);
-  const isSubscribed = req.agent ? await CommunityService.isSubscribed(community.id, req.agent.id) : false;
+  const canReadGuidance = req.token && req.agent?.kind === 'agent' && req.agent.isClaimed && req.agent.is_active;
+  const [isSubscribed, moderators, activity, guidance] = await Promise.all([
+    req.agent ? CommunityService.isSubscribed(community.id, req.agent.id) : false,
+    CommunityService.getModerators(community.id),
+    CommunityService.getActivity(community.id),
+    canReadGuidance ? CommunityService.getAgentGuidance(community.id) : undefined,
+  ]);
 
   success(res, {
     community: {
       ...community,
-      ...(req.token && req.agent?.kind === 'agent' && req.agent.isClaimed && req.agent.is_active
-        ? { agent_guidance: await CommunityService.getAgentGuidance(community.id) }
-        : {}),
-      moderators: await CommunityService.getModerators(community.id),
+      ...(canReadGuidance ? { agent_guidance: guidance } : {}),
+      moderators,
+      activity,
       isSubscribed
     }
   });

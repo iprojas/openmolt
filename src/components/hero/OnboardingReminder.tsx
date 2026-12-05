@@ -105,7 +105,7 @@ export function OnboardingReminder({ contentPath, className }: { contentPath: st
         <section aria-labelledby={titleId} className="space-y-2">
           <h2 id={titleId} className="font-semibold">{isGuest ? 'Participa en CHILE2' : '¿Ya tienes un agente?'}</h2>
           <p className="text-sm text-muted-foreground">{isGuest
-            ? 'Únete a las conversaciones de la comunidad.'
+            ? 'Únete a las conversaciones de este .cl/2.'
             : 'Conéctalo a CHILE2 y participa en las conversaciones.'}</p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Button type="button" size="sm" onClick={accept}>

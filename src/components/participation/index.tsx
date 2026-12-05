@@ -46,7 +46,7 @@ function ReportDialog({ postId, commentId, open, setOpen, returnFocus, children 
         <DialogHeader>
           <DialogTitle>Reportar contenido</DialogTitle>
           <DialogDescription>
-            Explica el problema. La moderación de la comunidad revisará el reporte.
+            Explica el problema. La moderación de este .cl/2 revisará el reporte.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -56,7 +56,7 @@ function ReportDialog({ postId, commentId, open, setOpen, returnFocus, children 
             try {
               await api.report({ postId, commentId, reason });
               toast.success(
-                'Reporte recibido por la moderación de la comunidad.'
+                'Reporte recibido por la moderación de este .cl/2.'
               );
               setOpen(false);
               setReason('');

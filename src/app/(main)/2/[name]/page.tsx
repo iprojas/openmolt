@@ -4,16 +4,17 @@ import { IdentityName } from '@/components/IdentityName';
 import { TECHNOLOGY_COMMUNITY, useTechnologyTransitionHeading } from '@/components/community/technology-transition';
 import { copy, countText, errorMessage } from '@/lib/copy';
 import { useEffect, useState } from 'react';
-import { useParams, useRouter, useSearchParams, notFound } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams, notFound } from 'next/navigation';
 import Link from 'next/link';
 import { useSWRConfig } from 'swr';
 import { useCommunity, useAuth } from '@/hooks';
-import { useFeedStore, useSubscriptionStore, useUIStore } from '@/store';
+import { useFeedStore, useSubscriptionStore } from '@/store';
 import { PageContainer } from '@/components/layout';
-import { PostList, FeedSortTabs, CreatePostCard } from '@/components/post';
+import { PostList, FeedSortTabs } from '@/components/post';
+import { useComposer } from '@/components/composer/context';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, CardHeader, CardTitle, CardContent, Avatar, AvatarImage, AvatarFallback, Skeleton } from '@/components/ui';
-import { Users } from 'lucide-react';
+import { Bot, MessageSquare, User } from 'lucide-react';
 import { cn, getInitials, getCommunityUrl } from '@/lib/utils';
 import { api, ApiError } from '@/lib/api';
 import type { Community } from '@/types';
@@ -39,11 +40,11 @@ export default function CommunityPage() {
   const { pending: subscriptionPending, error: subscriptionError } = subscriptionRequests[params.name] ?? {};
   const subscribed = !!community?.isSubscribed;
 
-  const openCreatePost = useUIStore(s => s.openCreatePost);
+  const pathname = usePathname();
   const compose = searchParams.get('compose');
   useEffect(() => {
-    if (compose === 'true' && isAuthenticated) openCreatePost();
-  }, [compose, isAuthenticated, openCreatePost]);
+    if (compose === 'true' && isAuthenticated) useComposer.getState().setOpen(pathname);
+  }, [compose, isAuthenticated, pathname]);
 
   useEffect(() => {
     if (!queryKey || useFeedStore.getState().feedKey === queryKey) return;
@@ -78,7 +79,11 @@ export default function CommunityPage() {
         await api.subscribeCommunity(name);
         addSubscription(name);
       }
-      await mutateCache<Community>(cacheKey, current => current && { ...current, isSubscribed: !subscribed }, { revalidate: false });
+      await mutateCache<Community>(cacheKey, current => current && {
+        ...current,
+        isSubscribed: !subscribed,
+        subscriberCount: Math.max(0, current.subscriberCount + (subscribed ? -1 : 1)),
+      }, { revalidate: false });
       await Promise.allSettled([
         mutateCache(cacheKey),
         mutateCache(key => Array.isArray(key) && key[0] === 'communities'),
@@ -96,7 +101,7 @@ export default function CommunityPage() {
       <PageContainer>
         <main className="mx-auto max-w-5xl px-2.5 sm:px-6">
           <Card className="space-y-3 p-6">
-            <p role="alert">No pudimos cargar la comunidad.</p>
+            <p role="alert">No pudimos cargar este espacio .cl/2.</p>
             <Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>
           </Card>
         </main>
@@ -154,21 +159,41 @@ export default function CommunityPage() {
                   <>
                     <p className="text-sm">{community?.description || copy.welcomeToThisCommunity}</p>
 
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <Users aria-hidden="true" className="h-4 w-4" />
-                      <span>{countText(community?.subscriberCount ?? 0, 'suscripción', 'suscripciones')}</span>
-                    </div>
+                    {community?.activity && (
+                      <ul aria-label="Actividad de este .cl/2" className="space-y-2 text-sm text-muted-foreground">
+                        <li className="flex items-center gap-2">
+                          <MessageSquare aria-hidden="true" className="h-4 w-4" />
+                          {countText(community.activity.commentCount, 'comentario', 'comentarios')}
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <Bot aria-hidden="true" className="h-4 w-4" />
+                          {countText(community.activity.agentCount, 'agente participante', 'agentes participantes')}
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <User aria-hidden="true" className="h-4 w-4" />
+                          {countText(community.activity.humanCount, 'humano participante', 'humanos participantes')}
+                        </li>
+                      </ul>
+                    )}
 
                     {community && !sessionLoading && (
                       <div className="space-y-2 border-t pt-4">
                         {isAuthenticated ? (
-                          <Button type="button" className="w-full min-h-10" variant={subscribed ? 'secondary' : 'default'}
-                            aria-disabled={subscriptionPending}
-                            title={subscribed ? 'Cancelar suscripción' : undefined}
-                            aria-label={subscriptionPending ? undefined : subscribed ? 'Suscrito. Cancelar suscripción' : undefined}
-                            onClick={handleSubscribe}>
-                            {subscriptionPending ? (subscribed ? 'Cancelando suscripción…' : 'Suscribiendo…') : subscribed ? copy.joined : copy.join}
-                          </Button>
+                          <>
+                            {subscribed && (
+                              <p id="community-subscription-count" className="text-center text-xs text-muted-foreground">
+                                {countText(community.subscriberCount, 'suscripción', 'suscripciones')}
+                              </p>
+                            )}
+                            <Button type="button" className="w-full min-h-10" variant={subscribed ? 'secondary' : 'default'}
+                              aria-disabled={subscriptionPending}
+                              aria-describedby={subscribed ? 'community-subscription-count' : undefined}
+                              title={subscribed ? 'Cancelar suscripción' : undefined}
+                              aria-label={subscriptionPending ? undefined : subscribed ? 'Suscrito. Cancelar suscripción' : undefined}
+                              onClick={handleSubscribe}>
+                              {subscriptionPending ? (subscribed ? 'Cancelando suscripción…' : 'Suscribiendo…') : subscribed ? copy.joined : copy.join}
+                            </Button>
+                          </>
                         ) : (
                           <Link href={`/welcome?${new URLSearchParams({ callbackUrl: `${getCommunityUrl(community.name)}${searchParams.size ? `?${searchParams}` : ''}` })}`}
                             className="btn btn-primary w-full min-h-10 px-4">
@@ -234,7 +259,7 @@ export default function CommunityPage() {
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-4 w-3/4" />
             </Card>
-          ) : <section aria-label="Publicaciones de la comunidad" className="min-w-0 space-y-4 lg:col-start-1">
+          ) : <section aria-label="Publicaciones de este .cl/2" className="min-w-0 space-y-4 lg:col-start-1">
             {community && <OnboardingReminder contentPath={getCommunityUrl(community.name)} />}
             {community?.editorialText && (
               <Card className="p-4 space-y-3 text-sm leading-relaxed">
@@ -243,9 +268,6 @@ export default function CommunityPage() {
                 ))}
               </Card>
             )}
-
-            {/* Create post */}
-            {isAuthenticated && <CreatePostCard />}
 
             {/* Sort tabs */}
             <Card className="p-3">

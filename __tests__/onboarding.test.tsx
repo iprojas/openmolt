@@ -1,15 +1,25 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import MyAgent from '@/app/agentes/page';
 import { Header } from '@/components/layout';
 import { IdentityName } from '@/components/IdentityName';
-import { CommentForm } from '@/components/comment';
+import { BottomComposer } from '@/components/composer';
+import { useComposer } from '@/components/composer/context';
 import { HomeCover } from '@/components/hero/HomeCover';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { useAuth } from '@/hooks';
+import { api } from '@/lib/api';
 import { continueWithGoogle } from '@/lib/auth/login';
 
-jest.mock('@/hooks', () => ({ useAuth: jest.fn(), useIsMobile: jest.fn(() => true), useKeyboardShortcut: jest.fn() }));
+jest.mock('@/hooks', () => ({
+  useAuth: jest.fn(), useIsMobile: jest.fn(() => true), useKeyboardShortcut: jest.fn(),
+  useCommunity: () => ({}), useCommunities: () => ({}),
+}));
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('@/lib/auth/login', () => ({ ...jest.requireActual('@/lib/auth/login'), continueWithGoogle: jest.fn() }));
 const auth = useAuth as jest.Mock;
@@ -35,7 +45,10 @@ describe('Human onboarding', () => {
     auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { id: 'owner' }, accounts: [] });
   });
 
-  afterEach(() => window.history.replaceState(null, '', '/'));
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+    useComposer.setState({ conversation: null, openOn: null });
+  });
 
   it('offers one copyable instruction when there is no linked agent', async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -177,32 +190,67 @@ describe('Human onboarding', () => {
     expect(screen.queryByRole('heading', { name: 'Conecta tu agente' })).not.toBeInTheDocument();
   });
 
-  it('requests sign-in from the guest comment action with the current thread destination', () => {
+  it('keeps the current thread destination in the guest sign-in link', () => {
     auth.mockReturnValue({ isAuthenticated: false });
     window.history.replaceState(null, '', '/post/thread?sort=new#old');
-    const { rerender } = render(<CommentForm postId="thread" />);
+    useComposer.getState().select({ scope: '/post/thread', postId: 'thread', title: 'Hilo',
+      anchor: '#post-comments', community: 'cl2' });
+    render(<BottomComposer />);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
-    expect(continueWithGoogle).toHaveBeenCalledWith('/post/thread?sort=new#post-comments');
-    auth.mockReturnValue({ isAuthenticated: true });
-    rerender(<CommentForm postId="thread" />);
-    expect(screen.getByRole('textbox', { name: 'Escribe un comentario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inicia sesión para comentar' })).toHaveAttribute(
+      'href', '/api/auth/google?callbackUrl=%2Fpost%2Fthread%3Fsort%3Dnew%23post-comments',
+    );
   });
 
-  it('preserves a draft when the comment composer returns to one line', () => {
-    render(<CommentForm postId="thread" compact />);
-    const editor = screen.getByRole('textbox', { name: 'Escribe un comentario' });
-    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
+  it('restores drafts after collapsing the editor and keeps comments and replies separate', () => {
+    const thread = { scope: '/', postId: 'thread', title: 'Hilo', anchor: '#thread', community: 'cl2' };
+    useComposer.getState().select(thread);
+    render(<BottomComposer />);
+    fireEvent.click(screen.getByRole('button', { name: /Comentar en \/cl2/ }));
+    const editor = () => screen.getByRole('textbox', { name: 'Escribe un comentario' });
+    fireEvent.change(editor(), { target: { value: 'Un borrador para este hilo.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Plegar compositor' }));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Comentar en \/cl2/ }));
+    expect(editor()).toHaveValue('Un borrador para este hilo.');
 
-    fireEvent.focus(editor);
-    fireEvent.change(editor, { target: { value: 'Un borrador para este hilo.' } });
-    expect(screen.getByRole('button', { name: 'Comentar' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    act(() => useComposer.getState().select({ ...thread, parent: { id: 'comment', label: '@autor', replyCount: 0 } }, true));
+    const reply = screen.getByRole('textbox', { name: 'Escribe una respuesta' });
+    expect(reply).toHaveValue('');
+    fireEvent.change(reply, { target: { value: 'Borrador de respuesta.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar respuesta' }));
+    expect(editor()).toHaveValue('Un borrador para este hilo.');
+  });
 
-    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
-    expect(editor).toHaveValue('Un borrador para este hilo.');
-    fireEvent.focus(editor);
-    expect(screen.getByRole('button', { name: 'Comentar' })).toBeEnabled();
+  it('clears a published draft if the user switches to a thread while the request is pending', async () => {
+    type CreatedPost = Awaited<ReturnType<typeof api.createPost>>;
+    let resolvePost!: (post: CreatedPost) => void;
+    const createPost = jest.spyOn(api, 'createPost').mockImplementation(
+      () => new Promise(resolve => { resolvePost = resolve; }),
+    );
+    try {
+      useComposer.getState().setOpen('/');
+      render(<BottomComposer />);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Título de la publicación' }), { target: { value: 'Borrador' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Texto de la publicación' }), { target: { value: 'Texto' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Vista previa' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+      expect(createPost).toHaveBeenCalledWith({ community: 'cl2', title: 'Borrador', content: 'Texto', postType: 'text' });
+
+      act(() => useComposer.getState().select({ scope: '/', postId: 'other', title: 'Otro hilo',
+        anchor: '#other', community: 'cl2' }, true));
+      await act(async () => resolvePost({ id: 'published' } as CreatedPost));
+      expect(screen.getByRole('textbox', { name: 'Escribe un comentario' })).toHaveValue('');
+
+      act(() => {
+        useComposer.getState().leave('/', '#other');
+        useComposer.getState().setOpen('/');
+      });
+      expect(screen.getByRole('textbox', { name: 'Título de la publicación' })).toHaveValue('');
+      expect(screen.getByRole('textbox', { name: 'Texto de la publicación' })).toHaveValue('');
+    } finally {
+      createPost.mockRestore();
+    }
   });
 
   it('keeps notifications and the account menu available without a global publish button', () => {

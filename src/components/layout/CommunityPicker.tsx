@@ -1,32 +1,29 @@
 'use client';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowUpRight, LayoutGrid } from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Button } from '@/components/ui';
 import { useCommunities } from '@/hooks';
-import { compareCommunityNames, getCommunityEmoji } from '@/lib/community-presentation';
+import { CommunityMenuLabel, communityMenuClass, communityMenuItemClass, compareCommunitySlugs } from '@/components/community/CommunityMenu';
 import { copy } from '@/lib/copy';
-import { getCommunityUrl } from '@/lib/utils';
-
-const itemClass = 'flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:bg-muted';
+import { cn, getCommunityUrl } from '@/lib/utils';
 
 function CommunityPickerItems() {
   const { data, error, isLoading } = useCommunities();
   const pathname = usePathname();
-  const communities = [...(data?.data ?? [])].sort(compareCommunityNames);
+  const communities = [...(data?.data ?? [])].sort(compareCommunitySlugs);
 
   if (!communities.length) {
-    const status = isLoading ? copy.loading : error ? 'No pudimos cargar las comunidades.' : copy.noCommunitiesFound;
+    const status = isLoading ? copy.loading : error ? 'No pudimos cargar los espacios .cl/2.' : copy.noCommunitiesFound;
     return <div role="status" className="px-3 py-2.5 text-sm text-muted-foreground">{status}</div>;
   }
 
   return (
-    <ul className="min-h-0 overflow-y-auto overscroll-contain p-1.5">
+    <ul className="min-h-0 overflow-y-auto overscroll-contain p-1">
       {communities.map(community => {
-        const title = community.displayName || community.name;
         const href = getCommunityUrl(community.name);
         return (
           <li key={community.id}>
@@ -35,13 +32,9 @@ function CommunityPickerItems() {
                 href={href}
                 prefetch={false}
                 aria-current={pathname === href ? 'page' : undefined}
-                className={`${itemClass} min-h-10 aria-[current=page]:font-semibold aria-[current=page]:text-primary`}
+                className={communityMenuItemClass}
               >
-                <span className="min-w-0 truncate">
-                  <span aria-hidden="true" className="text-base">{getCommunityEmoji(community.name)}</span>
-                  <span aria-hidden="true" className="text-muted-foreground">{'//'}</span>
-                  {title}
-                </span>
+                <CommunityMenuLabel name={community.name} />
               </Link>
             </Popover.Close>
           </li>
@@ -107,7 +100,8 @@ export function CommunityPicker() {
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-64 max-w-[calc(100vw-1.5rem)] origin-[var(--radix-popover-content-transform-origin)] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg motion-safe:animate-scale-in"
+          className={cn(communityMenuClass,
+            'flex max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] flex-col overflow-hidden motion-safe:animate-scale-in')}
           onPointerEnter={() => clearTimeout(closeTimer.current)}
           onPointerLeave={closeAfterHover}
           onOpenAutoFocus={event => {
@@ -124,11 +118,10 @@ export function CommunityPicker() {
           }}
         >
           <CommunityPickerItems />
-          <div className="shrink-0 border-t p-1.5">
+          <div className="shrink-0 border-t p-1">
             <Popover.Close asChild>
-              <Link href="/comunidades" className={`${itemClass} justify-between px-2.5 font-medium`}>
+              <Link href="/comunidades" className={cn(communityMenuItemClass, 'font-medium')}>
                 {copy.viewAllCommunities}
-                <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
               </Link>
             </Popover.Close>
           </div>

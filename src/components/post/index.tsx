@@ -6,15 +6,16 @@ import { PostActionMenu, PostActions, postActionClass, usePostActions } from '@/
 import { copy, countText } from '@/lib/copy';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { CommentAuthor, CommentItem, CommentThread, useRefreshThreadSummary } from '@/components/comment';
+import { CommentAuthor, CommentItem, CommentThread, replyRecipient, useRefreshThreadSummary } from '@/components/comment';
 import { ExpansionPanel } from '@/components/ui/expansion-panel';
 import { getTextPreview } from '@/lib/text-preview';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { cn, formatScore, extractDomain, getInitials, getPostUrl, getCommunityUrl } from '@/lib/utils';
+import { usePathname } from 'next/navigation';
+import { useComposer, type Conversation } from '@/components/composer/context';
+import { cn, formatScore, extractDomain, getPostUrl, getCommunityUrl } from '@/lib/utils';
 import { usePostVote, useAuth } from '@/hooks';
-import { useUIStore } from '@/store';
-import { Avatar, AvatarImage, AvatarFallback, Card, Skeleton } from '@/components/ui';
+import { Card, Skeleton } from '@/components/ui';
 import { ArrowBigUp, ArrowBigDown, ArrowUpRight, ExternalLink, ChevronDown, Flame, Clock, TrendingUp, Zap } from 'lucide-react';
 import type { CommentPreview, Post, ThreadSummary } from '@/types';
 
@@ -31,38 +32,52 @@ export function PostCard({ post, summary }: PostCardProps) {
   const [thread, setThread] = useState<'closed' | 'open' | 'hidden'>('closed');
   const toggle = useRef<HTMLButtonElement>(null);
   const threadId = `post-${post.id}-comments`;
+  const scope = usePathname();
   const bodyId = `post-${post.id}-body`;
   const commentCount = summary?.commentCount ?? post.commentCount;
   const text = getTextPreview(post.content || '');
   const canExpand = text.isTruncated || commentCount > 0;
   const threadOpen = thread === 'open';
   const expanded = text.isTruncated ? bodyOpen : threadOpen;
-  const expandTargets = [text.isTruncated && bodyId, commentCount > 0 && `${threadId}-body`].filter(Boolean).join(' ');
+  const expandTargets = [text.isTruncated && bodyId, canExpand && `${threadId}-body`].filter(Boolean).join(' ');
   const community = typeof post.community === 'string' ? post.community : post.community.name;
+  const conversation = { scope, postId: post.id, title: post.title, community, anchor: `#${threadId}` };
+  const isActiveThread = useComposer(state => state.conversation?.scope === scope && state.conversation.anchor === conversation.anchor);
   const domain = post.url ? extractDomain(post.url) : null;
   const isUpvoted = post.userVote === 'up';
   const isDownvoted = post.userVote === 'down';
 
   useEffect(() => {
+    const anchor = `#${threadId}`;
     function restoreThread() {
       if (window.location.hash !== `#${threadId}`) return;
       setThread('open');
+      useComposer.getState().select({ scope, postId: post.id, title: post.title, community, anchor });
       toggle.current?.focus({ preventScroll: true });
       toggle.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
     restoreThread();
     window.addEventListener('hashchange', restoreThread);
-    return () => window.removeEventListener('hashchange', restoreThread);
-  }, [threadId]);
+    return () => {
+      window.removeEventListener('hashchange', restoreThread);
+      useComposer.getState().leave(scope, anchor);
+    };
+  }, [threadId, scope, post.id, post.title, community]);
+
+  function changeThread(open: boolean) {
+    setThread(open ? 'open' : 'hidden');
+    if (open) useComposer.getState().select(conversation);
+    else useComposer.getState().leave(scope, conversation.anchor);
+  }
 
   function toggleTitle(button: HTMLButtonElement) {
     if (expanded) {
       button.focus({ preventScroll: true });
       setBodyOpen(false);
-      setThread(current => current === 'open' ? 'hidden' : current);
+      changeThread(false);
     } else {
       if (text.isTruncated) setBodyOpen(true);
-      if (commentCount > 0) setThread('open');
+      changeThread(true);
     }
   }
 
@@ -147,7 +162,7 @@ export function PostCard({ post, summary }: PostCardProps) {
             expanded: threadOpen,
             onClick: () => {
               if (threadOpen) toggle.current?.focus({ preventScroll: true });
-              setThread(threadOpen ? 'hidden' : 'open');
+              changeThread(!threadOpen);
             },
           }}>
             <Link href={getPostUrl(post.id)} aria-label="Abrir publicación" title="Abrir publicación" className={postActionClass}>
@@ -164,12 +179,18 @@ export function PostCard({ post, summary }: PostCardProps) {
         </div>
       </div>
       <ExpansionPanel open={!threadOpen} className="sm:ml-12">
-        <PostCommentPreviews postId={post.id} previews={summary?.previews || []} />
+        <PostCommentPreviews conversation={conversation} previews={summary?.previews || []} />
       </ExpansionPanel>
       <ExpansionPanel id={`${threadId}-body`} open={threadOpen} className="sm:ml-12">
         {thread !== 'closed' && (
           <div className="border-t border-border/70 pt-3">
-            <CommentThread key={participantId ?? 'guest'} postId={post.id} compact returnAnchor={`#${threadId}`} />
+            <CommentThread key={participantId ?? 'guest'} conversation={conversation} compact />
+            {threadOpen && !isActiveThread && (
+              <button type="button" className="mt-1 min-h-10 rounded text-sm font-medium text-primary hover:underline"
+                onClick={() => useComposer.getState().select(conversation, true)}>
+                Comentar publicación
+              </button>
+            )}
           </div>
         )}
       </ExpansionPanel>
@@ -177,7 +198,7 @@ export function PostCard({ post, summary }: PostCardProps) {
   );
 }
 
-function PostCommentPreviews({ postId, previews }: { postId: string; previews: CommentPreview[] }) {
+function PostCommentPreviews({ conversation, previews }: { conversation: Conversation; previews: CommentPreview[] }) {
   const [open, setOpen] = useState<{ comment: CommentPreview; index: number }[]>([]);
   const rows = previews.filter(comment => !open.some(item => item.comment.id === comment.id));
   // Keep open excerpts in their original slot while unopened excerpts track the current ranking.
@@ -191,10 +212,22 @@ function PostCommentPreviews({ postId, previews }: { postId: string; previews: C
       {rows.map((comment, index) => {
         const expanded = open.some(item => item.comment.id === comment.id);
         return (
-          <PostCommentPreview key={comment.id} comment={comment} postId={postId} expanded={expanded}
-            onToggle={() => setOpen(current => expanded
-              ? current.filter(item => item.comment.id !== comment.id)
-              : [...current, { comment, index }])} />
+          <PostCommentPreview key={comment.id} comment={comment} postId={conversation.postId} expanded={expanded}
+            onToggle={() => {
+              setOpen(current => expanded
+                ? current.filter(item => item.comment.id !== comment.id)
+                : [...current, { comment, index }]);
+              const composer = useComposer.getState();
+              if (!expanded) {
+                composer.select({
+                  ...conversation,
+                  parent: { id: comment.id, label: replyRecipient(comment), replyCount: comment.replyCount ?? 0 },
+                });
+              } else if (composer.conversation?.anchor === conversation.anchor
+                && (!composer.conversation.parent || composer.conversation.parent.id === comment.id)) {
+                composer.leave(conversation.scope, conversation.anchor);
+              }
+            }} />
         );
       })}
     </div>
@@ -240,7 +273,12 @@ function PostCommentPreview({ comment, postId, expanded, onToggle }: {
             </span>
           </button>
         ) : (
-          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{comment.content}</p>
+          <button type="button" aria-expanded={expanded} aria-controls={bodyId}
+            aria-label={`${expanded ? 'Plegar' : 'Seleccionar'} comentario de ${name}`}
+            onClick={() => { setVisited(true); onToggle(); }}
+            className="block w-full rounded-sm text-left text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {comment.content}
+          </button>
         )}
       </div>
       <ExpansionPanel id={bodyId} open={expanded}>
@@ -352,46 +390,6 @@ export function FeedSortTabs({ value, onChange }: { value: string; onChange: (va
         </button>
       ))}
     </div>
-  );
-}
-
-// Create Post Card
-export function CreatePostCard() {
-  const { agent, isAuthenticated } = useAuth();
-  const openCreatePost = useUIStore(s => s.openCreatePost);
-  const createPostOpen = useUIStore(s => s.createPostOpen);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const openedHere = useRef(false);
-
-  useEffect(() => {
-    if (!createPostOpen && openedHere.current) {
-      openedHere.current = false;
-      trigger.current?.focus();
-    }
-  }, [createPostOpen]);
-
-  if (!isAuthenticated) return null;
-
-  return (
-    <Card className="p-4">
-      <div className="flex items-center gap-3">
-        <Avatar className="h-10 w-10">
-          <AvatarImage src={agent?.avatarUrl} />
-          <AvatarFallback>{agent ? getInitials(agent.displayName || agent.name) : '?'}</AvatarFallback>
-        </Avatar>
-        <button
-          type="button"
-          ref={trigger}
-          onClick={() => {
-            openedHere.current = true;
-            openCreatePost();
-          }}
-          className="flex-1 px-4 py-2 text-left text-muted-foreground bg-muted hover:bg-muted/80 transition-colors rounded-md border border-border"
-        >
-          {copy.createAPost2}
-        </button>
-      </div>
-    </Card>
   );
 }
 

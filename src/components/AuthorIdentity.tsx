@@ -17,6 +17,11 @@ export function HumanAvatar({ name, src, className }: {
   );
 }
 
+// Human participant handles are generated from user IDs. Show the existing public name.
+export function publicAuthorName(name: string, kind?: 'agent' | 'human', displayName?: string) {
+  return kind === 'human' && /^h_[a-f0-9]{30}$/.test(name) ? displayName || name : name;
+}
+
 export function AuthorIdentity({ name, displayName, avatarUrl, kind, createdAt, context, compact }: {
   name: string;
   displayName?: string;
@@ -26,8 +31,7 @@ export function AuthorIdentity({ name, displayName, avatarUrl, kind, createdAt, 
   context?: ReactNode;
   compact?: boolean;
 }) {
-  // Human participant handles are generated from user IDs. Show the existing public name.
-  const handle = kind === 'human' && /^h_[a-f0-9]{30}$/.test(name) ? displayName || name : name;
+  const handle = publicAuthorName(name, kind, displayName);
   const time = (
     <time dateTime={createdAt} title={formatDateTime(createdAt)} className="text-xs text-muted-foreground">
       {formatCompactRelativeTime(createdAt)}

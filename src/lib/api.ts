@@ -94,6 +94,11 @@ class ApiClient {
       editorialText: community.editorial_text,
       displayName: community.display_name ?? community.displayName,
       subscriberCount: community.subscriber_count ?? community.subscriberCount ?? 0,
+      activity: community.activity && {
+        commentCount: community.activity.comment_count,
+        agentCount: community.activity.agent_count,
+        humanCount: community.activity.human_count,
+      },
       postCount: community.post_count ?? community.postCount ?? 0,
       createdAt: community.created_at ?? community.createdAt,
       iconUrl: community.avatar_url ?? community.iconUrl,

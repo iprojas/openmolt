@@ -5,10 +5,11 @@ import { PostActionMenu, PostActions, usePostActions } from '@/components/partic
 
 import { countText } from '@/lib/copy';
 import { useEffect, useState } from 'react';
-import { useParams, notFound } from 'next/navigation';
+import { useParams, usePathname, notFound } from 'next/navigation';
 import Link from 'next/link';
 import { usePost, usePostVote, useAuth } from '@/hooks';
 import { PageContainer } from '@/components/layout';
+import { useComposer } from '@/components/composer/context';
 import { CommentThread, CommentSort } from '@/components/comment';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, Skeleton } from '@/components/ui';
@@ -25,12 +26,17 @@ export default function PostPage() {
   const actions = usePostActions(post, true);
   const { isAuthenticated } = useAuth();
 
+  const scope = usePathname();
+  const communityName = typeof post?.community === 'string' ? post.community : post?.community.name;
   const postId = post?.id;
+  const title = post?.title;
+  const anchor = '#post-comments';
   useEffect(() => {
-    if (postId && window.location.hash === '#post-comments') {
-      document.getElementById('post-comments')?.focus();
-    }
-  }, [postId]);
+    if (!postId || !title || !communityName) return;
+    useComposer.getState().select({ scope, postId, title, community: communityName, anchor });
+    if (window.location.hash === anchor) document.getElementById('post-comments')?.focus();
+    return () => useComposer.getState().leave(scope, anchor);
+  }, [postId, scope, title, communityName]);
 
   if (postError instanceof ApiError && postError.statusCode === 404) return notFound();
 
@@ -42,7 +48,6 @@ export default function PostPage() {
     await vote(direction);
   };
 
-  const communityName = typeof post?.community === 'string' ? post.community : post?.community.name;
 
   return (
     <PageContainer>
@@ -124,7 +129,7 @@ export default function PostPage() {
                 </h2>
                 <CommentSort value={commentSort} onChange={setCommentSort} />
               </div>
-              <CommentThread postId={params.id} sort={commentSort} />
+              <CommentThread conversation={{ scope, postId: post.id, title: post.title, community: communityName ?? '', anchor }} sort={commentSort} />
             </Card>
           </section>
         )}

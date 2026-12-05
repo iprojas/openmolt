@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useFeedStore } from '@/store';
 import { useAuth } from '@/hooks';
-import { PostList, CreatePostCard } from '@/components/post';
+import { PostList } from '@/components/post';
 import { homePostSort, PostsHeader } from '@/components/post/PostsHeader';
 import { PopularCommunitiesPanel } from '@/components/sidebar/PopularCommunitiesPanel';
 import { HomeCover } from '@/components/hero/HomeCover';
@@ -75,7 +75,6 @@ export default function HomeFeed({ initialSession, callbackUrl, authFailed, devL
               onSortChange={handleSortChange}
               showAgentJump={!view}
             />
-            {isAuthenticated && !view && <CreatePostCard />}
             {initialError ? (
               <div className="rounded-lg border bg-card p-6 text-center">
                 <p role="status" className="mb-3 text-sm text-muted-foreground">No pudimos cargar las publicaciones.</p>
@@ -89,7 +88,7 @@ export default function HomeFeed({ initialSession, callbackUrl, authFailed, devL
             )}
           </section>
 
-          <aside aria-label="Comunidades populares" className="hidden min-w-0 lg:col-span-3 lg:block">
+          <aside aria-label={copy.popularCommunities} className="hidden min-w-0 lg:col-span-3 lg:block">
             <PopularCommunitiesPanel />
           </aside>
         </div>

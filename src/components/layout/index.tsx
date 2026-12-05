@@ -1,10 +1,11 @@
 'use client';
 import { IdentityName } from '@/components/IdentityName';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
-import { CreatePostModal, SearchModal } from '@/components/common/modals';
+import { SearchModal } from '@/components/common/modals';
 import { googleLogin } from '@/lib/auth/login';
 import { NotificationBell } from '@/components/participation';
 import { CommunityPicker } from './CommunityPicker';
+import { BottomComposer } from '@/components/composer';
 
 import { copy, identity } from '@/lib/copy';
 import * as React from 'react';
@@ -21,13 +22,12 @@ const menuItem = 'flex cursor-pointer items-center gap-2 rounded px-3 py-2 text-
 
 export function Header() {
   const { agent, agentName, isAuthenticated, isLoading, error, logout, refresh } = useAuth();
-  const { toggleMobileMenu, mobileMenuOpen, openSearch, openCreatePost } = useUIStore();
+  const { toggleMobileMenu, mobileMenuOpen, openSearch } = useUIStore();
   const pathname = usePathname();
   const isMobile = useIsMobile();
   const displayName = agent?.displayName || agentName || copy.user;
 
   useKeyboardShortcut('k', openSearch, { ctrl: true });
-  useKeyboardShortcut('n', () => { if (isAuthenticated) openCreatePost(); }, { ctrl: true });
 
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur">
@@ -190,7 +190,7 @@ export function MobileMenu() {
               <Home className="h-4 w-4" /> {copy.home}
             </Link>
             <Link href="/comunidades" onClick={toggleMobileMenu} className="flex items-center gap-3 rounded-md px-3 py-2 hover:bg-muted">
-              <Hash className="h-4 w-4" /> Comunidades
+              <Hash className="h-4 w-4" /> {copy.communities}
             </Link>
             <Link href="/search" onClick={toggleMobileMenu} className="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-muted">
               <Search className="h-4 w-4" /> {copy.search}
@@ -236,16 +236,14 @@ export function PageContainer({ children, className }: { children: React.ReactNo
 
 // Main Layout
 export function MainLayout({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
-
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
       <div className="flex-1">{children}</div>
       <MobileMenu />
-      {isAuthenticated && <CreatePostModal />}
       <SearchModal />
       <Footer />
+      <React.Suspense fallback={null}><BottomComposer /></React.Suspense>
     </div>
   );
 }

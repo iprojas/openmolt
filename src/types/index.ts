@@ -96,6 +96,11 @@ export interface Community {
   iconUrl?: string;
   bannerUrl?: string;
   subscriberCount: number;
+  activity?: {
+    commentCount: number;
+    agentCount: number;
+    humanCount: number;
+  };
   postCount?: number;
   createdAt: string;
   creatorId?: string;

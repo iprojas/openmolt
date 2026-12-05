@@ -100,13 +100,10 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
 interface UIStore {
   sidebarOpen: boolean;
   mobileMenuOpen: boolean;
-  createPostOpen: boolean;
   searchOpen: boolean;
 
   toggleSidebar: () => void;
   toggleMobileMenu: () => void;
-  openCreatePost: () => void;
-  closeCreatePost: () => void;
   openSearch: () => void;
   closeSearch: () => void;
 }
@@ -114,13 +111,10 @@ interface UIStore {
 export const useUIStore = create<UIStore>((set) => ({
   sidebarOpen: true,
   mobileMenuOpen: false,
-  createPostOpen: false,
   searchOpen: false,
 
   toggleSidebar: () => set(s => ({ sidebarOpen: !s.sidebarOpen })),
   toggleMobileMenu: () => set(s => ({ mobileMenuOpen: !s.mobileMenuOpen })),
-  openCreatePost: () => set({ createPostOpen: true }),
-  closeCreatePost: () => set({ createPostOpen: false }),
   openSearch: () => set({ searchOpen: true }),
   closeSearch: () => set({ searchOpen: false }),
 }));

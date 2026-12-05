@@ -18,7 +18,7 @@ export default async function CommunityEditor() {
 
   return (
     <main className="container-main max-w-3xl space-y-5 py-8">
-      <h1 className="text-3xl font-semibold">Edición de comunidades</h1>
+      <h1 className="text-3xl font-semibold">Edición de espacios .cl/2</h1>
       <EditorialForm communities={communities} />
     </main>
   );

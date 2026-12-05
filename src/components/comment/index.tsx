@@ -4,13 +4,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { ArrowBigUp, ArrowBigDown, ChevronDown, MoreHorizontal, Reply } from 'lucide-react';
 import { toast } from 'sonner';
-import { AuthorIdentity, HumanAvatar } from '@/components/AuthorIdentity';
+import { AuthorIdentity, publicAuthorName } from '@/components/AuthorIdentity';
 import { ReportButton } from '@/components/participation';
 import { Button, Textarea } from '@/components/ui';
 import { ExpansionPanel } from '@/components/ui/expansion-panel';
 import { useAuth, useCommentVote } from '@/hooks';
 import { api } from '@/lib/api';
-import { continueWithGoogle, currentDestination, homeSignInPath } from '@/lib/auth/login';
+import { useComposer, type Conversation } from '@/components/composer/context';
 import { copy, countText, errorMessage } from '@/lib/copy';
 import { getTextPreview } from '@/lib/text-preview';
 import { cn, formatScore } from '@/lib/utils';
@@ -53,54 +53,54 @@ export function useRefreshThreadSummary(postId: string) {
   };
 }
 
-function useAppendComment(postId: string, parentId?: string) {
+export function useCommitComment() {
   const { participantId } = useAuth();
   const { mutate } = useSWRConfig();
-  return (comment: Comment) => {
-    void mutate<Comment[]>(addedKey(postId, parentId, participantId),
+  return (target: Conversation, comment: Comment) => {
+    void mutate<Comment[]>(addedKey(target.postId, target.parent?.id, participantId),
       current => [...(current || []), comment], { revalidate: false });
+    if (target.parent) {
+      const parent = target.parent;
+      void mutate<CommentUpdate>(['thread-comment', parent.id, participantId],
+        current => ({ ...current, replyCount: (current?.replyCount ?? parent.replyCount) + 1 }),
+        { revalidate: false });
+    }
   };
 }
 
+export const commentBodyClass = 'whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]';
+
 type CommentIdentity = Pick<Comment, 'authorName' | 'authorDisplayName' | 'authorAvatarUrl' | 'authorKind' | 'createdAt'>;
+
+export function replyRecipient(comment: CommentIdentity) {
+  const name = publicAuthorName(comment.authorName, comment.authorKind, comment.authorDisplayName);
+  return name === comment.authorName ? `@${name}` : name;
+}
 
 export function CommentAuthor({ comment }: { comment: CommentIdentity }) {
   return <AuthorIdentity name={comment.authorName} displayName={comment.authorDisplayName} avatarUrl={comment.authorAvatarUrl}
     kind={comment.authorKind} createdAt={comment.createdAt} compact />;
 }
 
-interface ThreadProps {
-  postId: string;
+export function CommentThread({ conversation, sort = 'top', compact }: {
+  conversation: Conversation;
   sort?: Sort;
   compact?: boolean;
-  returnAnchor?: string;
-}
-
-export function CommentThread({ postId, sort = 'top', compact, returnAnchor = '#post-comments' }: ThreadProps) {
-  const append = useAppendComment(postId);
-  const refresh = useRefreshThreadSummary(postId);
-  return (
-    <div className="space-y-3">
-      <CommentBranch key={sort} postId={postId} sort={sort} pageSize={compact ? 5 : 20}
-        allowReplies={!compact} onChange={refresh} />
-      <div className="border-t border-border/70 pt-3">
-        <CommentForm postId={postId} compact={compact} returnAnchor={returnAnchor}
-          onSubmit={comment => { append(comment); refresh(); }} />
-      </div>
-    </div>
-  );
+}) {
+  const refresh = useRefreshThreadSummary(conversation.postId);
+  return <CommentBranch key={sort} postId={conversation.postId} conversation={conversation} sort={sort} pageSize={compact ? 5 : 20} onChange={refresh} />;
 }
 
 interface BranchProps {
   postId: string;
+  conversation?: Conversation;
   parentId?: string;
   sort: Sort;
   pageSize?: number;
-  allowReplies: boolean;
   onChange: () => void;
 }
 
-function CommentBranch({ postId, parentId, sort, pageSize = 5, allowReplies, onChange }: BranchProps) {
+function CommentBranch({ postId, conversation, parentId, sort, pageSize = 5, onChange }: BranchProps) {
   const { participantId } = useAuth();
   const { data: firstPage, error, mutate } = useSWR(
     ['thread-page', postId, parentId, sort, pageSize, participantId],
@@ -146,7 +146,7 @@ function CommentBranch({ postId, parentId, sort, pageSize = 5, allowReplies, onC
   return (
     <div ref={branch} className="min-w-0 space-y-2">
       {Array.from(comments.values(), comment => (
-        <CommentItem key={comment.id} comment={comment} postId={postId} sort={sort} allowReplies={allowReplies} onChange={onChange} />
+        <CommentItem key={comment.id} comment={comment} postId={postId} sort={sort} conversation={conversation} onChange={onChange} />
       ))}
       {!firstPage && (error
         ? <button type="button" className={textButton} onClick={() => void mutate()}>Reintentar cargar comentarios</button>
@@ -165,27 +165,29 @@ function CommentBranch({ postId, parentId, sort, pageSize = 5, allowReplies, onC
 
 type CommentUpdate = Partial<Pick<Comment, 'content' | 'isDeleted' | 'score' | 'userVote' | 'replyCount'>>;
 
-export function CommentItem({ comment: initial, postId, sort, onChange, excerpt, allowReplies = false }: {
+export function CommentItem({ comment: initial, postId, sort, onChange, excerpt, conversation }: {
   comment: Comment;
   postId: string;
   sort: Sort;
   onChange: () => void;
   excerpt?: CommentPreview;
-  allowReplies?: boolean;
+  conversation?: Conversation;
 }) {
   const { agent, isAuthenticated, participantId } = useAuth();
+  const { mutate: mutateCache } = useSWRConfig();
   const { vote, isVoting } = useCommentVote(initial.id);
   const { data: update, mutate } = useSWR<CommentUpdate>(['thread-comment', initial.id, participantId], null);
   const comment = { ...initial, ...update };
-  const appendReply = useAppendComment(postId, comment.id);
-  const [replying, setReplying] = useState<'closed' | 'open' | 'hidden'>('closed');
+  const selected = useComposer(state => Boolean(conversation
+    && state.conversation?.scope === conversation.scope
+    && state.conversation.anchor === conversation.anchor
+    && state.conversation.parent?.id === comment.id));
   const [textOpen, setTextOpen] = useState(false);
   const [reading, setReading] = useState<'closed' | 'open' | 'hidden'>('closed');
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
-  const replyButton = useRef<HTMLButtonElement>(null);
   const contentId = useId();
   const repliesId = useId();
   const replyCount = comment.replyCount ?? 0;
@@ -193,8 +195,7 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
   const repliesOpen = Boolean(excerpt) || reading === 'open';
   const hasReplies = replyCount > 0;
   const replyLabel = countText(replyCount, 'respuesta', 'respuestas');
-  const canReply = allowReplies && isAuthenticated && comment.depth < 10;
-  const textClass = 'whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]';
+  const canReply = conversation && comment.depth < 10;
 
   function patch(fields: CommentUpdate) {
     void mutate(current => ({ ...current, ...fields }), { revalidate: false });
@@ -204,11 +205,6 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
   async function handleVote(direction: 'up' | 'down') {
     const result = await vote(direction);
     if (result) patch({ score: result.score, userVote: result.user_vote });
-  }
-
-  function closeReply() {
-    setReplying('hidden');
-    replyButton.current?.focus({ preventScroll: true });
   }
 
   async function changeComment(action: 'edit' | 'delete' | 'restore') {
@@ -224,6 +220,9 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
           : await api.restoreComment(comment.id);
         patch({ content: updated.content, isDeleted: updated.isDeleted });
       }
+      if (action !== 'edit') {
+        void mutateCache(key => Array.isArray(key) && key[0] === 'community');
+      }
       setEditing(false);
       setMenu(false);
     } catch (err) {
@@ -238,14 +237,14 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
       {!excerpt && <CommentAuthor comment={comment} />}
       <div className="ml-7 mt-0.5">
         {excerpt ? (
-          (excerpt.isTruncated || excerpt.content !== comment.content) && <div className={textClass}>{comment.content}</div>
+          (excerpt.isTruncated || excerpt.content !== comment.content) && <div className={commentBodyClass}>{comment.content}</div>
         ) : text.isTruncated ? (
           <>
-            <ExpansionPanel open={!textOpen}><div className={textClass}>{text.text}</div></ExpansionPanel>
-            <ExpansionPanel open={textOpen} id={contentId}><div className={textClass}>{comment.content}</div></ExpansionPanel>
+            <ExpansionPanel open={!textOpen}><div className={commentBodyClass}>{text.text}</div></ExpansionPanel>
+            <ExpansionPanel open={textOpen} id={contentId}><div className={commentBodyClass}>{comment.content}</div></ExpansionPanel>
           </>
         ) : (
-          <div className={textClass}>{comment.content}</div>
+          <div className={commentBodyClass}>{comment.content}</div>
         )}
         <div className="flex min-w-0 flex-wrap items-center">
           <button type="button" aria-label="Votar a favor" aria-pressed={comment.userVote === 'up'} onClick={() => void handleVote('up')}
@@ -258,8 +257,15 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
             <ArrowBigDown aria-hidden="true" className={cn('h-4 w-4', comment.userVote === 'down' && 'fill-current')} />
           </button>
           {canReply && (
-            <button ref={replyButton} type="button" aria-label={copy.reply} title={copy.reply} aria-expanded={replying === 'open'}
-              onClick={() => setReplying(value => value === 'open' ? 'hidden' : 'open')} className={iconButton}>
+            <button type="button" aria-label={copy.reply} title={copy.reply} aria-pressed={selected}
+              aria-controls="bottom-composer"
+              onClick={() => {
+                setReading('open');
+                useComposer.getState().select({
+                  ...conversation,
+                  parent: { id: comment.id, label: replyRecipient(comment), replyCount },
+                }, true);
+              }} className={cn(iconButton, selected && 'bg-muted text-primary')}>
               <Reply aria-hidden="true" className="h-4 w-4" />
             </button>
           )}
@@ -302,18 +308,6 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>{copy.cancel}</Button>
           </form>
         )}
-        {canReply && replying !== 'closed' && (
-          <ExpansionPanel open={replying === 'open'}>
-            <CommentForm postId={postId} parentId={comment.id}
-              onCancel={closeReply}
-              onSubmit={newComment => {
-                appendReply(newComment);
-                closeReply();
-                setReading('open');
-                patch({ replyCount: replyCount + 1 });
-              }} />
-          </ExpansionPanel>
-        )}
         {!excerpt && hasReplies && (
           <button type="button" className={disclosureButton} aria-expanded={repliesOpen} aria-controls={repliesId}
             onClick={() => setReading(value => value === 'open' ? 'hidden' : 'open')}>
@@ -326,120 +320,12 @@ export function CommentItem({ comment: initial, postId, sort, onChange, excerpt,
         <ExpansionPanel open={repliesOpen} id={repliesId}>
           {(excerpt || reading !== 'closed') && (
             <div className={cn('pt-1', comment.depth < 3 && 'ml-1 border-l border-border/70 pl-1')}>
-              <CommentBranch postId={postId} parentId={comment.id} sort={sort} allowReplies={allowReplies} onChange={onChange} />
+              <CommentBranch postId={postId} conversation={conversation} parentId={comment.id} sort={sort} onChange={onChange} />
             </div>
           )}
         </ExpansionPanel>
       )}
     </div>
-  );
-}
-
-export function CommentForm({ postId, parentId, onSubmit, onCancel, compact, returnAnchor = '#post-comments' }: {
-  postId: string;
-  parentId?: string;
-  onSubmit?: (comment: Comment) => void;
-  onCancel?: () => void;
-  compact?: boolean;
-  returnAnchor?: string;
-}) {
-  const { agent, user, isAuthenticated } = useAuth();
-  const [content, setContent] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const expanded = Boolean(parentId) || active;
-
-  function revealComposer() {
-    const control = document.activeElement;
-    if (!form.current || !control || !form.current.contains(control)) return;
-    const viewport = window.visualViewport;
-    const visibleTop = viewport?.offsetTop ?? 0;
-    const visibleHeight = viewport?.height ?? window.innerHeight;
-    const bounds = form.current.getBoundingClientRect();
-    const target = bounds.height + 12 > visibleHeight ? control.getBoundingClientRect() : bounds;
-    const overlap = target.bottom - (visibleTop + visibleHeight) + 12;
-    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
-  }
-
-  useEffect(() => {
-    if (!focused || !expanded) return;
-    const viewport = window.visualViewport;
-    const resizeTarget = viewport ?? window;
-    revealComposer();
-    resizeTarget.addEventListener('resize', revealComposer);
-    return () => resizeTarget.removeEventListener('resize', revealComposer);
-  }, [focused, expanded]);
-
-  function collapse() {
-    if (form.current?.contains(document.activeElement)) form.current.focus({ preventScroll: true });
-    setActive(false);
-    onCancel?.();
-  }
-
-  if (!isAuthenticated) {
-    const signIn = () => {
-      const destination = currentDestination(returnAnchor);
-      if (compact) window.location.assign(homeSignInPath(destination));
-      else continueWithGoogle(destination);
-    };
-    return (
-      <p className="text-sm text-muted-foreground">
-        ¿Quieres participar?{' '}
-        <button type="button" className="min-h-10 rounded-sm font-medium text-primary hover:underline" onClick={signIn}>
-          {copy.logIn}
-        </button>
-      </p>
-    );
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!content.trim() || isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      const comment = await api.createComment(postId, { content, parentId });
-      setContent('');
-      if (!parentId) collapse();
-      onSubmit?.(comment);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  return (
-    <form ref={form} tabIndex={-1} onSubmit={submit} onFocus={() => setFocused(true)}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
-      onTransitionEnd={event => {
-        if (event.propertyName === 'height' || event.propertyName === 'grid-template-rows') revealComposer();
-      }}
-      className="flex min-w-0 items-start gap-2 rounded-sm focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-      {!parentId && (
-        <HumanAvatar name={agent?.displayName || user?.name || 'Humano'} src={agent?.avatarUrl || user?.avatarUrl}
-          className="mt-1.5 h-7 w-7" />
-      )}
-      <div className="min-w-0 flex-1">
-        <Textarea aria-label={parentId ? copy.writeAReply : 'Escribe un comentario'}
-          value={content} maxLength={10000} readOnly={isSubmitting}
-          rows={1} wrap={expanded ? 'soft' : 'off'}
-          onChange={event => setContent(event.target.value)}
-          onFocus={() => setActive(true)}
-          placeholder={parentId ? copy.writeAReply : 'Intervenir en la conversación…'}
-          className={cn('min-h-0 resize-none rounded-xl px-3 py-2.5 text-base transition-[height] duration-[220ms] motion-reduce:transition-none sm:text-sm',
-            expanded ? 'h-24' : 'h-11 overflow-hidden')} />
-        <ExpansionPanel open={expanded}>
-          <div className="mt-1 flex flex-wrap justify-end gap-1">
-            <Button type="button" variant="ghost" disabled={isSubmitting} onClick={collapse}>{copy.cancel}</Button>
-            <Button type="submit" disabled={!content.trim() || isSubmitting} isLoading={isSubmitting}>
-              {parentId ? copy.reply : copy.comment}
-            </Button>
-          </div>
-        </ExpansionPanel>
-      </div>
-    </form>
   );
 }
 

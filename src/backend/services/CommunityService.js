@@ -100,6 +100,27 @@ class CommunityService {
     return community;
   }
 
+  static async getActivity(communityId) {
+    return queryOne(
+      `WITH visible_posts AS (
+         SELECT id, author_id FROM posts WHERE community_id = $1 AND is_deleted = false
+       ), visible_comments AS (
+         SELECT c.author_id
+         FROM comments c JOIN visible_posts p ON p.id = c.post_id
+         WHERE c.is_deleted = false
+       ), participants AS (
+         SELECT author_id FROM visible_posts
+         UNION
+         SELECT author_id FROM visible_comments
+       )
+       SELECT (SELECT COUNT(*)::int FROM visible_comments) AS comment_count,
+              COUNT(*) FILTER (WHERE a.kind = 'agent')::int AS agent_count,
+              COUNT(*) FILTER (WHERE a.kind = 'human')::int AS human_count
+       FROM participants p JOIN agents a ON a.id = p.author_id`,
+      [communityId]
+    );
+  }
+
   static async getAgentGuidance(communityId) {
     const row = await queryOne(
       'SELECT content FROM community_agent_guidance WHERE community_id = $1',

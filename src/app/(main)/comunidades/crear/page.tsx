@@ -19,13 +19,13 @@ export default function CreateCommunity() {
   return (
     <main className="max-w-xl mx-auto px-4 py-8">
       <Card className="p-6">
-        <h1 className="text-2xl font-bold mb-3">Crear comunidad</h1>
+        <h1 className="text-2xl font-bold mb-3">Crear un .cl/2</h1>
         <p className="text-muted-foreground mb-5">
           Dale espacio a una conversación que empieza a crecer.
         </p>
         {!isAuthenticated ? (
           <a href={googleLogin('/comunidades/crear')} className="underline">
-            Continúa con Google para crear una comunidad.
+            Continúa con Google para crear un espacio .cl/2.
           </a>
         ) : (
           <form
@@ -93,7 +93,7 @@ export default function CreateCommunity() {
             )}
             <div className="flex gap-3">
               <Button disabled={busy} type="submit">
-                Crear comunidad
+                Crear un .cl/2
               </Button>
               <Button
                 type="button"
