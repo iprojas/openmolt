@@ -127,6 +127,66 @@
     transition: overflow 0s allow-discrete 220ms;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .conversation-node {
+      --conversation-reveal-duration: 2s;
+      --conversation-word-duration: 180ms;
+      --conversation-tail-duration: 200ms;
+    }
+
+    .conversation-thread-delayed {
+      --conversation-thread-delay: var(--conversation-reveal-duration);
+    }
+
+    .conversation-thread-delayed[data-open] {
+      transition-delay: var(--conversation-thread-delay);
+    }
+
+    .conversation-thread-delayed[data-open] > .expansion-panel-content {
+      animation: conversation-thread-ready 1ms step-end var(--conversation-thread-delay) both;
+    }
+
+    .conversation-replies {
+      --conversation-thread-delay: 0ms;
+    }
+
+    .conversation-comment-entrance {
+      --comment-entrance-delay: calc(var(--comment-batch-delay) + var(--comment-order) * 600ms);
+      animation: conversation-comment-entrance 220ms ease-out var(--comment-entrance-delay) both;
+    }
+
+    .conversation-text-entrance {
+      --text-reveal-start: var(--comment-entrance-delay, 0ms);
+    }
+
+    .conversation-text-word {
+      --word-start: calc(var(--reveal-progress) * (var(--conversation-reveal-duration) - var(--conversation-word-duration)));
+      animation: conversation-text-reveal var(--conversation-word-duration) ease-out
+        calc(var(--text-reveal-start, 0ms) + var(--word-start)) both;
+    }
+
+    .conversation-text-tail {
+      animation: conversation-text-reveal var(--conversation-tail-duration) ease-out
+        calc(var(--text-reveal-start, 0ms) + var(--conversation-reveal-duration) - var(--conversation-tail-duration)) both;
+    }
+  }
+
+  @keyframes conversation-thread-ready {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+  }
+
+  @keyframes conversation-comment-entrance {
+    from { visibility: hidden; opacity: 0; }
+    1% { visibility: visible; }
+    to { visibility: visible; opacity: 1; }
+  }
+
+  @keyframes conversation-text-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
   .post-action-menu[data-state='open'] { animation: post-menu-in 220ms ease-out; }
   .post-action-menu[data-state='closed'] { animation: post-menu-out 220ms ease-out; }
 

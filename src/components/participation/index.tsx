@@ -22,9 +22,10 @@ import {
 } from '@/components/ui';
 import { Bell, Share2, Bookmark, Eye, EyeOff, Flag, MessageSquare, MoreHorizontal } from 'lucide-react';
 import type { Post, SearchResults } from '@/types';
+import { conversationActionClass } from '@/components/conversation';
 import { PushDeviceControl } from './PushDeviceControl';
 
-export const postActionClass = 'inline-flex min-h-11 min-w-10 shrink-0 sm:min-w-11 items-center justify-center gap-1 rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+export const postActionClass = conversationActionClass;
 
 function ReportDialog({ postId, commentId, open, setOpen, returnFocus, children }: {
   postId?: string;
@@ -212,12 +213,11 @@ export function PostActionMenu({ postId, actions }: { postId: string; actions: P
   );
 }
 
-export function PostActions({ post, actions, detail = false, commentCount = post.commentCount, threadToggle, children }: {
+export function PostActions({ post, actions, commentCount = post.commentCount, threadAction, children }: {
   post: Post;
   actions: PostActionState;
-  detail?: boolean;
   commentCount?: number;
-  threadToggle?: { id: string; expanded: boolean; ref: Ref<HTMLButtonElement>; onClick: () => void };
+  threadAction: { id: string; ref: Ref<HTMLButtonElement>; onClick: () => void };
   children?: ReactNode;
 }) {
   const { isAuthenticated, saved, busy, change } = actions;
@@ -230,18 +230,10 @@ export function PostActions({ post, actions, detail = false, commentCount = post
 
   return (
     <div className="flex min-w-0 flex-wrap items-center">
-      {threadToggle ? (
-        <button type="button" id={threadToggle.id} ref={threadToggle.ref} onClick={threadToggle.onClick}
-          aria-expanded={threadToggle.expanded} aria-controls={`${threadToggle.id}-body`}
-          aria-label={commentLabel} title={commentLabel} className={`${postActionClass} scroll-mt-20 px-1.5 text-sm tabular-nums`}>
-          {commentIcon}
-        </button>
-      ) : (
-        <Link href={`${detail ? '' : getPostUrl(post.id)}#post-comments`} aria-label={commentLabel} title={commentLabel}
-          className={`${postActionClass} px-1.5 text-sm tabular-nums`}>
-          {commentIcon}
-        </Link>
-      )}
+      <button type="button" id={threadAction.id} ref={threadAction.ref} onClick={threadAction.onClick}
+        aria-label={commentLabel} title={commentLabel} className={`${postActionClass} scroll-mt-20 px-1.5 text-sm tabular-nums`}>
+        {commentIcon}
+      </button>
       {isAuthenticated && (
         <button type="button" disabled={busy} aria-label={saveLabel} title={saveLabel} aria-pressed={saved}
           onClick={() => void change('save')} className={postActionClass}>

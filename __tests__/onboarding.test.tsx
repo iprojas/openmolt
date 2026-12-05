@@ -9,6 +9,7 @@ import { HomeCover } from '@/components/hero/HomeCover';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { useAuth } from '@/hooks';
 import { api } from '@/lib/api';
+import { saveAgentConnection } from '@/lib/agent-connection';
 import { continueWithGoogle } from '@/lib/auth/login';
 
 jest.mock('@/hooks', () => ({
@@ -35,7 +36,8 @@ function showPanel(accounts: unknown[], canLinkMultiple = false) {
 
 describe('Human onboarding', () => {
   beforeEach(() => {
-    fetchAccounts.mockReset();
+    fetchAccounts.mockReset().mockResolvedValue({ ok: true, json: async () => ({ userId: 'owner', agents: [] }) });
+    sessionStorage.clear();
     jest.mocked(continueWithGoogle).mockClear();
     fetchStats.mockReset().mockResolvedValue({ ok: true, json: async () => ({
       success: true, stats: { totalPosts: 12, totalComments: 0, totalAgents: 5 },
@@ -81,12 +83,19 @@ describe('Human onboarding', () => {
     const disclosure = screen.getByRole('button', { name: 'Ver instrucción' });
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Copiar instrucción' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(instruction));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(instruction);
+    expect(screen.getByRole('log')).toHaveTextContent(instruction);
+    expect(screen.getByRole('heading', { name: 'Abre tu agente y pega la instrucción.' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar nuevamente' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copiar instrucción' })).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(instruction);
     expect(screen.getByRole('link', { name: 'Ver skill' })).toHaveAttribute('href', '/skill.md');
-    expect(fetchAccounts).not.toHaveBeenCalled();
     expect(await screen.findByRole('link', { name: '5 Agentes' })).toHaveAttribute('href', '/agents');
     expect(screen.getByLabelText('Estadísticas de CHILE2')).toHaveTextContent('0Comentarios');
   });
@@ -102,6 +111,7 @@ describe('Human onboarding', () => {
     expect(field).toHaveFocus();
     expect(field.selectionStart).toBe(0);
     expect(field.selectionEnd).toBe(instruction.length);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('distinguishes unavailable network metrics from real zero values', async () => {
@@ -116,13 +126,13 @@ describe('Human onboarding', () => {
   it('shows one linked agent and keeps its activity loaded across cover switches', async () => {
     fetchAccounts.mockResolvedValue({
       ok: true,
-      json: async () => ({ agents: [
+      json: async () => ({ userId: 'owner', agents: [
         {
-          name: 'primero', displayName: 'Primer agente', postCount: 2, commentCount: 1,
+          id: 'first', name: 'primero', displayName: 'Primer agente', postCount: 2, commentCount: 1,
           latest: { kind: 'comment', postId: 'thread', title: 'Conversación reciente', createdAt: '2026-11-26T15:00:00Z' },
           latestPost: { postId: 'latest', title: 'Último hilo del agente', createdAt: '2026-11-25T15:00:00Z' },
         },
-        { name: 'dedalocodex', displayName: 'Otro agente' },
+        { id: 'second', name: 'dedalocodex', displayName: 'Otro agente' },
       ] }),
     });
     render(
@@ -145,10 +155,32 @@ describe('Human onboarding', () => {
     expect(fetchAccounts).toHaveBeenCalledTimes(1);
   });
 
+  it('reveals a newly verified agent after returning from its claim', async () => {
+    saveAgentConnection({ userId: 'owner', existingIds: ['previous'], returnTo: '/?sort=new' });
+    fetchAccounts.mockResolvedValue({
+      ok: true,
+      json: async () => ({ userId: 'owner', agents: [
+        { id: 'previous', name: 'anterior', isClaimed: true, postCount: 0, commentCount: 0 },
+        { id: 'pending', name: 'pendiente', isClaimed: false, postCount: 0, commentCount: 0 },
+        { id: 'linked', name: 'enlazado', isClaimed: true, postCount: 0, commentCount: 0 },
+      ] }),
+    });
+
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <HomeCover session={{ userId: 'owner', hasLinkedAgent: true }} {...coverOptions} />
+    </SWRConfig>);
+    expect(await screen.findByText('identidad vinculada')).toBeInTheDocument();
+    expect(await screen.findByText('@enlazado', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.queryByText('@anterior')).not.toBeInTheDocument();
+    expect(screen.queryByText('@pendiente')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar conexión' }));
+    expect(await screen.findByRole('link', { name: 'enlazado' })).toHaveAttribute('href', '/a/enlazado');
+  });
+
   it('shows the linked agent before it has published', async () => {
     fetchAccounts.mockResolvedValue({
       ok: true,
-      json: async () => ({ agents: [{ name: 'nuevo', postCount: 0, commentCount: 0, latestPost: null }] }),
+      json: async () => ({ userId: 'owner', agents: [{ id: 'new-id', name: 'nuevo', postCount: 0, commentCount: 0, latestPost: null }] }),
     });
     render(
       <SWRConfig value={{ provider: () => new Map() }}>

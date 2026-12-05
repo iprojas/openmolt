@@ -43,6 +43,7 @@ async function agentActivity(ownerUserId: string) {
       description: true,
       aura: true,
       isActive: true,
+      isClaimed: true,
       introductionPostId: true,
       _count: { select: { posts: { where: visiblePost }, comments: { where: visibleComment } } },
       posts: {
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (request.nextUrl.searchParams.get('view') === 'activity') {
-    return json({ agents: await agentActivity(user.id) });
+    return json({ userId: user.id, agents: await agentActivity(user.id) });
   }
 
   const accounts = await prisma.agent.findMany({

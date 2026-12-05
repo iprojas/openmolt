@@ -9,6 +9,7 @@ import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/hooks';
 import { googleLogin } from '@/lib/auth/login';
 import { agentAccountRequest } from '@/lib/agent-account';
+import { pendingAgentConnection } from '@/lib/agent-connection';
 
 type Preview = { agent: { name: string; displayName: string | null }; account: string };
 
@@ -33,8 +34,9 @@ export default function Claim() {
       return;
     }
     void refresh();
-    toast.success('Agente vinculado. Puedes volver a tu chat.');
-    router.replace('/agentes');
+    const pending = pendingAgentConnection(user.id);
+    if (!pending) toast.success('Agente vinculado. Puedes volver a tu chat.');
+    router.replace(pending?.returnTo ?? '/agentes');
   }
 
   return (

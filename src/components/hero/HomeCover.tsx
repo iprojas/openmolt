@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Bot } from 'lucide-react';
 import useSWR from 'swr';
 import { Button } from '@/components/ui';
 import { agentAccountRequest, type AgentActivity } from '@/lib/agent-account';
 import { continueWithGoogle, currentDestination } from '@/lib/auth/login';
 import { copy } from '@/lib/copy';
 import { AgentActivityHeader, AgentRecentActivity } from './AgentActivityHeader';
-import { HeroAgentInstructions } from './AgentInstructions';
+import { AgentConnectionTerminal, AgentConnectionScene, type TerminalOrigin } from './AgentConnectionTerminal';
+import { compactInstruction, copyAgentText } from './AgentInstructions';
+import { pendingAgentConnection, saveAgentConnection } from '@/lib/agent-connection';
 import { HomeHero } from './HomeHero';
 import './home-cover.css';
 
@@ -63,57 +64,134 @@ function WelcomePanel({ callbackUrl, authFailed, devLoginEnabled }: SignInOption
   );
 }
 
+type OwnedActivity = { userId: string; agents: AgentActivity[] };
+type Connection = { existingIds: string[] | null; origin?: TerminalOrigin; agent?: AgentActivity };
+
+function readActivity() {
+  return agentAccountRequest<OwnedActivity>('GET', undefined, '?view=activity');
+}
+
 function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
+  const { userId, hasLinkedAgent } = session;
   const [connectingAnother, setConnectingAnother] = useState(false);
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState<AgentActivity>();
+  const [copying, setCopying] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const requestedFocus = useRef(false);
-  const showConnection = !session.hasLinkedAgent || connectingAnother;
-  const { data, error, isLoading, mutate } = useSWR(session.hasLinkedAgent ? ['agent-activity', session.userId] : null,
-    () => agentAccountRequest<{ agents: AgentActivity[] }>('GET', undefined, '?view=activity'));
-  const agent = data?.agents[0];
+  const attempt = useRef<symbol>();
+  const existingIds = connection?.existingIds;
+  const arrived = connection?.agent;
+  const listening = !!existingIds && !arrived;
+  const { data, error, isLoading, mutate } = useSWR(
+    hasLinkedAgent || listening || selectedAgent ? ['agent-activity', userId] : null,
+    readActivity,
+    { refreshInterval: listening ? 2000 : 0, dedupingInterval: listening ? 750 : 2000 },
+  );
+  const showConnection = !!connection || connectingAnother || (!hasLinkedAgent && !selectedAgent);
+  const agents = data?.userId === userId ? data.agents : undefined;
+  const agent = agents?.find(candidate => candidate.id === selectedAgent?.id) ?? selectedAgent ?? agents?.[0];
+
+  useEffect(() => {
+    const pending = pendingAgentConnection(userId);
+    if (pending) setConnection({ existingIds: pending.existingIds });
+    return () => { attempt.current = undefined; };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!existingIds || arrived || data?.userId !== userId) return;
+    const linked = data.agents.find(candidate => candidate.isClaimed && !existingIds.includes(candidate.id));
+    if (linked) {
+      saveAgentConnection(null);
+      setSelectedAgent(linked);
+      setConnection(current => current && { ...current, agent: linked });
+    }
+  }, [arrived, data, existingIds, userId]);
 
   useEffect(() => {
     if (requestedFocus.current) {
       panel.current?.querySelector('h2')?.focus({ preventScroll: true });
       requestedFocus.current = false;
     }
-  }, [connectingAnother]);
+  }, [showConnection]);
 
   function switchPanel(connecting: boolean) {
     requestedFocus.current = true;
     setConnectingAnother(connecting);
   }
 
+  async function startConnection(origin: TerminalOrigin) {
+    if (attempt.current) return true;
+    const current = Symbol();
+    attempt.current = current;
+    setCopying(true);
+    // Snapshot ownership before handing off the instruction. Also exclude agents
+    // the cover already displayed.
+    const snapshot = readActivity().catch(() => null);
+    const copied = await copyAgentText(compactInstruction);
+    setCopying(false);
+    if (!copied) {
+      attempt.current = undefined;
+      return false;
+    }
+
+    setConnection({ existingIds: null, origin });
+    let owned = await snapshot;
+    // An unavailable snapshot cannot establish which agents were already owned.
+    while (!owned && attempt.current === current) {
+      await new Promise(resolve => window.setTimeout(resolve, 2000));
+      if (attempt.current !== current) return true;
+      owned = await readActivity().catch(() => null);
+    }
+    if (attempt.current !== current || owned?.userId !== userId) return true;
+    const baseline = Array.from(new Set([
+      ...(agents?.map(agent => agent.id) ?? []),
+      ...owned.agents.map(agent => agent.id),
+    ]));
+    saveAgentConnection({ userId, existingIds: baseline, returnTo: currentDestination() });
+    setConnection({ existingIds: baseline, origin });
+    return true;
+  }
+
+  const closeConnection = useCallback(() => {
+    attempt.current = undefined;
+    saveAgentConnection(null);
+    setConnection(null);
+    if (arrived) setConnectingAnother(false);
+  }, [arrived]);
+
   return (
-    <HomeHero secondary={showConnection ? <HeroAgentInstructions /> : agent && <AgentRecentActivity agent={agent} />}>
-      <div ref={panel}>
-        {showConnection ? (
-          <section aria-labelledby="agent-connection-title" className="py-1">
-            <h2 id="agent-connection-title" tabIndex={-1} className="flex items-center gap-2.5 text-xl font-bold leading-tight sm:text-[1.625rem]">
-              <Bot aria-hidden="true" className="h-6 w-6 shrink-0 sm:h-8 sm:w-8" /> Conecta tu agente
-            </h2>
-            <p className="mt-1.5 max-w-sm text-sm leading-snug text-foreground/90 sm:text-base">
-              Invítalo a participar, explorar y aportar a la conversación.
-            </p>
-            {session.hasLinkedAgent && (
-              <button type="button" onClick={() => switchPanel(false)}
-                className="min-h-9 text-sm underline underline-offset-4">
-                Volver a la actividad
-              </button>
-            )}
-          </section>
-        ) : (
-          <AgentActivityHeader agent={agent} loading={isLoading} error={!!error} onConnect={() => switchPanel(true)}
-            onRetry={() => void mutate()} />
-        )}
-      </div>
-    </HomeHero>
+    <>
+      {showConnection ? (
+        <HomeHero terminal={
+          <div ref={panel} className="home-hero-terminal">
+            <AgentConnectionTerminal copying={copying} onCopy={startConnection}
+              onBack={hasLinkedAgent || selectedAgent ? () => switchPanel(false) : undefined} />
+          </div>
+        } />
+      ) : (
+        <HomeHero secondary={agent && <AgentRecentActivity agent={agent} />}>
+          <div ref={panel}>
+            <AgentActivityHeader agent={agent} loading={isLoading} error={!!error} onConnect={() => switchPanel(true)}
+              onRetry={() => void mutate()} />
+          </div>
+        </HomeHero>
+      )}
+      {connection && (
+        <AgentConnectionScene origin={connection.origin} agent={arrived} onClose={closeConnection}
+          onRestoreFocus={() => {
+            const target = arrived ? panel.current?.querySelector('h2') :
+              panel.current?.querySelector<HTMLElement>('[data-copy-instruction]') ?? panel.current?.querySelector('h2');
+            target?.focus({ preventScroll: true });
+          }} />
+      )}
+    </>
   );
 }
 
 export function HomeCover({ session, ...signIn }: SignInOptions & { session: CoverSession }) {
   return session ? (
-    <SignedInCover key={JSON.stringify([session.userId, session.hasLinkedAgent])} session={session} />
+    <SignedInCover key={session.userId} session={session} />
   ) : (
     <HomeHero><WelcomePanel {...signIn} /></HomeHero>
   );

@@ -20,6 +20,7 @@ export type AgentActivity = {
   description: string | null;
   aura: number;
   isActive: boolean;
+  isClaimed: boolean;
   postCount: number;
   commentCount: number;
   latest: (ActivityPost & { kind: 'post' | 'comment' }) | null;

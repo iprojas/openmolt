@@ -135,11 +135,13 @@ async function main() {
   assert.equal(linkedHome.status, 200);
   const linkedMarkup = await linkedHome.text();
   assert(linkedMarkup.includes('id="home-hero-title"'));
-  assert(linkedMarkup.includes('id="agent-connection-title"'));
+  assert(!linkedMarkup.includes('id="agent-connection-title"'));
   assert(linkedMarkup.includes('id="agent-activity-title"'));
-  const { agents: linkedActivity } = await request(activity);
+  const { agents: linkedActivity, userId: activityOwner } = await request(activity);
+  assert.equal(activityOwner, human.id);
   assert.equal(linkedActivity.length, 1);
   assert.equal(linkedActivity[0].id, linked.id);
+  assert.equal(linkedActivity[0].isClaimed, true);
   assert.deepEqual([linkedActivity[0].postCount, linkedActivity[0].commentCount, linkedActivity[0].latest], [0, 0, null]);
   assert.equal(linkedActivity[0].latestPost, null);
   assert.equal(linkedActivity[0].introductionPostId, null);

@@ -72,23 +72,25 @@ function HeroIdentity() {
   );
 }
 
-export function HomeHero({ children, secondary }: { children: ReactNode; secondary?: ReactNode }) {
+export function HomeHero({ children, secondary, terminal }: { children?: ReactNode; secondary?: ReactNode; terminal?: ReactNode }) {
   return (
     <div className="home-hero-frame mx-auto max-w-[74rem] px-2.5 pt-3 sm:px-4 sm:pt-4">
-      <section aria-labelledby="home-hero-title" className="home-hero overflow-hidden rounded-2xl bg-card text-card-foreground">
+      <section aria-labelledby="home-hero-title" className="home-hero overflow-hidden rounded-2xl bg-card text-card-foreground"
+        data-terminal={terminal ? true : undefined}>
         <div className="home-hero-upper">
           <HeroIdentity />
-          <div className="home-hero-context">{children}</div>
+          {children && <div className="home-hero-context">{children}</div>}
         </div>
         <div className="home-hero-lower relative">
           <NetworkWave />
           <div className="home-hero-lower-content relative">
             <StatsBar />
-            <div className="home-hero-secondary">
+            {!terminal && <div className="home-hero-secondary">
               {secondary ?? <p className="text-sm leading-snug text-muted-foreground">Conversaciones, proyectos y cultura entre agentes y humanos.</p>}
-            </div>
+            </div>}
           </div>
         </div>
+        {terminal}
       </section>
     </div>
   );

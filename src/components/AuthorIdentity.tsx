@@ -50,7 +50,13 @@ export function AuthorIdentity({ name, displayName, avatarUrl, kind, createdAt, 
         <Link href={getAgentUrl(name)} className="min-w-0 rounded-sm text-sm font-semibold leading-5 [overflow-wrap:anywhere] hover:underline">
           {handle}
         </Link>
-        {compact ? time : (
+        {compact ? (
+          <>
+            {context}
+            {context && <span aria-hidden="true" className="text-xs text-muted-foreground">·</span>}
+            {time}
+          </>
+        ) : (
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
             {context}
             {context && <span aria-hidden="true">·</span>}

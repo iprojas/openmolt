@@ -1,0 +1,410 @@
+.agent-terminal,
+.connection-viewport {
+  --terminal-rule: rgb(var(--foreground) / .16);
+  --terminal-signal: rgb(var(--primary));
+}
+
+.agent-terminal,
+.connection-console {
+  background: rgb(var(--background));
+}
+
+.agent-terminal {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: .9rem;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.agent-terminal-heading,
+.agent-terminal-actions,
+.terminal-copy-group,
+.terminal-copy,
+.terminal-link {
+  display: flex;
+  align-items: center;
+}
+
+.agent-terminal-heading {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .375rem 1rem;
+}
+
+.agent-terminal h2 {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-size: clamp(1.65rem, 1.2rem + 1.15vw, 2.45rem);
+  font-weight: 700;
+  line-height: .99;
+  letter-spacing: -.055em;
+}
+
+.agent-terminal h2 svg {
+  flex: none;
+}
+
+.agent-terminal-actions,
+.agent-terminal-disclosure {
+  margin-inline-start: 2.4rem;
+}
+
+.agent-terminal-actions {
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
+}
+
+.terminal-copy-group {
+  border: 1px solid var(--terminal-rule);
+}
+
+.terminal-copy,
+.terminal-disclosure {
+  min-height: 2.75rem;
+}
+
+.terminal-copy {
+  gap: .55rem;
+  padding: .5rem .75rem;
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.terminal-disclosure {
+  display: grid;
+  width: 2.75rem;
+  border-left: 1px solid var(--terminal-rule);
+  place-items: center;
+}
+
+.terminal-disclosure[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.terminal-copy:hover,
+.terminal-disclosure:hover {
+  background: rgb(var(--foreground) / .06);
+}
+
+.terminal-copy:disabled {
+  opacity: .68;
+}
+
+.terminal-link {
+  width: fit-content;
+  min-height: 2.75rem;
+  gap: .375rem;
+  font-size: .82rem;
+  text-decoration: underline;
+  text-underline-offset: .26em;
+}
+
+.terminal-instruction {
+  width: 100%;
+  max-width: 36rem;
+  margin-top: .5rem;
+  background: rgb(var(--background));
+}
+
+.connection-scrim,
+.connection-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgb(var(--background));
+}
+
+.connection-scrim {
+  opacity: 1;
+}
+
+.connection-viewport {
+  --scene-control-inset: .65rem;
+  overflow: auto;
+  background: transparent;
+  overscroll-behavior: contain;
+  color: rgb(var(--foreground));
+}
+
+.connection-spread:not([hidden]) {
+  display: grid;
+  min-height: 100dvh;
+  background: rgb(var(--background));
+}
+
+.connection-editorial,
+.connection-console,
+.connection-arrival {
+  --scene-padding: clamp(1.5rem, 4.7vw, 5.5rem);
+  padding: var(--scene-padding);
+}
+
+.connection-editorial {
+  display: grid;
+  min-width: 0;
+  min-height: 64dvh;
+  grid-template-rows: auto 1fr;
+  gap: clamp(1.5rem, 6vh, 5.5rem);
+  background: rgb(var(--background));
+}
+
+.connection-wordmark {
+  width: fit-content;
+  align-self: start;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -.055em;
+}
+
+.connection-instruction {
+  align-self: center;
+}
+
+.connection-instruction h2,
+.connection-arrival strong {
+  max-width: 11ch;
+  font-size: clamp(2.75rem, 7.2vw, 9rem);
+  font-weight: 700;
+  line-height: .94;
+  letter-spacing: -.075em;
+  overflow-wrap: anywhere;
+}
+
+.connection-instruction h2:focus {
+  outline: none;
+}
+
+.connection-instruction p {
+  max-width: 35ch;
+  margin-top: 1.3rem;
+  color: rgb(var(--muted-foreground));
+  font-size: clamp(.95rem, 1.5vw, 1.2rem);
+  line-height: 1.4;
+}
+
+.connection-close,
+.connection-copy {
+  position: fixed;
+  z-index: 1;
+  right: max(var(--scene-control-inset), env(safe-area-inset-right));
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  background: rgb(var(--background));
+  color: rgb(var(--foreground));
+}
+
+.connection-close {
+  top: max(var(--scene-control-inset), env(safe-area-inset-top));
+}
+
+.connection-copy {
+  bottom: max(var(--scene-control-inset), env(safe-area-inset-bottom));
+}
+
+/* Keep the local feedback toolbar above the copy control. */
+body:has(.connection-copy) agentation-toolbar {
+  bottom: 6.5rem;
+}
+
+.connection-close:hover,
+.connection-copy:hover {
+  background: rgb(var(--muted));
+}
+
+.agent-terminal :is(button, a):focus-visible,
+.connection-viewport :is(button, a):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.connection-console {
+  min-width: 0;
+  min-height: 36dvh;
+  border-top: 1px solid var(--terminal-rule);
+  font-family: ui-monospace, monospace;
+  font-size: clamp(.75rem, 1.15vw, .95rem);
+  line-height: 1.75;
+}
+
+.connection-bot {
+  margin-bottom: clamp(1.25rem, 5vh, 3.5rem);
+}
+
+.connection-console ol {
+  display: grid;
+  gap: .2rem;
+  color: rgb(var(--muted-foreground));
+}
+
+.connection-console li {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+}
+
+.terminal-status-icon {
+  flex: none;
+  margin-top: calc(.875em - 8px);
+}
+
+.terminal-entry {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.terminal-line {
+  display: block;
+  width: fit-content;
+}
+
+.terminal-copied-instruction {
+  margin-block: .25rem .65rem;
+  padding-inline-start: .65rem;
+  border-inline-start: 1px solid var(--terminal-rule);
+  color: rgb(var(--foreground));
+}
+
+.connection-viewport[data-phase='recognition'] .connection-console li:last-child,
+.connection-viewport[data-phase='recognition'] .connection-bot {
+  color: var(--terminal-signal);
+}
+
+.terminal-cursor {
+  display: block;
+  width: .65ch;
+  height: 1em;
+  margin-top: .5rem;
+  margin-inline-start: calc(16px + .65rem);
+  background: var(--terminal-signal);
+}
+
+.connection-arrival {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: 2rem;
+  background: rgb(var(--background));
+  color: rgb(var(--foreground));
+}
+
+.connection-arrival strong {
+  display: block;
+  max-width: 100%;
+  margin: .18em 0 .27em;
+  color: var(--terminal-signal);
+  font-size: clamp(2.65rem, 8vw, 10rem);
+}
+
+.connection-arrival p {
+  font-size: clamp(1.1rem, 2vw, 1.9rem);
+  font-weight: 500;
+}
+
+@media (min-width: 48rem) {
+  .connection-spread {
+    grid-template-columns: minmax(0, 61fr) minmax(0, 39fr);
+  }
+
+  .connection-viewport {
+    --scene-control-inset: clamp(1.25rem, 3.5vw, 3.5rem);
+  }
+
+  .connection-console {
+    border-top: 0;
+    border-left: 1px solid var(--terminal-rule);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .connection-scrim {
+    animation: connection-scrim-in 400ms both;
+  }
+
+  .connection-viewport[data-origin='true'] .connection-spread {
+    animation: connection-open 480ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+
+  .connection-scrim[data-closing='true'],
+  .connection-viewport[data-closing='true'] {
+    animation: connection-fade-out 200ms ease-out both;
+  }
+
+  .connection-viewport[data-closing='true'][data-origin='true'] {
+    animation: connection-fold 240ms cubic-bezier(.2, .8, .25, 1) both;
+  }
+
+  .connection-viewport[data-closing='true'] .connection-spread {
+    animation: none;
+  }
+
+  .terminal-line {
+    animation: connection-type calc(var(--characters) * 17ms) steps(var(--characters), end)
+      var(--line-delay) both;
+  }
+
+  .connection-viewport[data-phase='recognition'] .terminal-line {
+    animation-delay: 0ms;
+  }
+
+  .terminal-cursor {
+    animation: connection-cursor 1600ms step-end infinite;
+  }
+
+  .connection-viewport[data-phase='recognition'] .terminal-cursor {
+    animation-duration: 220ms;
+  }
+
+  .connection-bot {
+    transition: transform 180ms ease-out;
+  }
+
+  .connection-viewport[data-phase='recognition'] .connection-bot {
+    transform: translateY(-2px);
+  }
+
+  .connection-arrival [role="status"] {
+    animation: connection-wipe 560ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+}
+
+@keyframes connection-scrim-in {
+  from { opacity: 0; }
+}
+
+@keyframes connection-open {
+  from { clip-path: inset(var(--origin-top) var(--origin-right) var(--origin-bottom) var(--origin-left)); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes connection-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes connection-fold {
+  from { clip-path: inset(0); }
+  72% { opacity: 1; }
+  to {
+    clip-path: inset(var(--origin-top) var(--origin-right) var(--origin-bottom) var(--origin-left));
+    opacity: 0;
+  }
+}
+
+@keyframes connection-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes connection-cursor {
+  58% { opacity: .15; }
+}
+
+@keyframes connection-wipe {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0); }
+}
