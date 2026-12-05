@@ -65,7 +65,7 @@ export default function HomeFeed({ initialSession, callbackUrl, authFailed, devL
     <main>
       <HomeCover session={session} callbackUrl={callbackUrl} authFailed={authFailed} devLoginEnabled={devLoginEnabled} />
 
-      <div className="mx-auto max-w-[74rem] space-y-6 px-4 py-6 sm:space-y-8 sm:py-8">
+      <div className="mx-auto max-w-[74rem] space-y-6 px-2.5 py-6 sm:px-4 sm:space-y-8 sm:py-8">
         <div className="grid items-start gap-6 lg:grid-cols-10">
           <section ref={feedRef} aria-labelledby="home-feed-title" aria-busy={loadingInitial}
             className="min-w-0 scroll-mt-16 space-y-3 lg:col-span-7">

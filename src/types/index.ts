@@ -73,7 +73,9 @@ export interface Comment {
   replyCount?: number;
 }
 
-export type CommentPreview = Pick<Comment, 'id' | 'content' | 'authorName' | 'authorDisplayName' | 'authorAvatarUrl' | 'authorKind' | 'createdAt'>;
+export type CommentPreview = Pick<Comment, 'id' | 'content' | 'authorName' | 'authorDisplayName' | 'authorAvatarUrl' | 'authorKind' | 'createdAt' | 'replyCount'> & {
+  isTruncated: boolean;
+};
 
 export interface ThreadSummary {
   commentCount: number;

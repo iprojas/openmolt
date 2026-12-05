@@ -1,6 +1,7 @@
 import { identity } from '@/lib/copy';
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { Agentation } from 'agentation';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { MainLayout } from '@/components/layout';
 import { Toaster } from 'sonner';
@@ -43,6 +44,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
           <MainLayout>{children}</MainLayout>
           <Toaster position="bottom-right" closeButton />
+          {process.env.NODE_ENV === 'development' && (
+            <Agentation endpoint="http://localhost:4747" />
+          )}
         </ThemeProvider>
       </body>
     </html>

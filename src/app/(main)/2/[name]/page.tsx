@@ -94,7 +94,7 @@ export default function CommunityPage() {
   if (error && !community) {
     return (
       <PageContainer>
-        <main className="mx-auto max-w-5xl px-4 sm:px-6">
+        <main className="mx-auto max-w-5xl px-2.5 sm:px-6">
           <Card className="space-y-3 p-6">
             <p role="alert">No pudimos cargar la comunidad.</p>
             <Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>
@@ -106,7 +106,7 @@ export default function CommunityPage() {
 
   return (
     <PageContainer>
-      <main className="mx-auto max-w-5xl px-4 sm:px-6">
+      <main className="mx-auto max-w-5xl px-2.5 sm:px-6">
         <div aria-hidden="true" className="mb-4 h-24 rounded-lg bg-foreground sm:h-32" />
 
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
@@ -259,7 +259,7 @@ export default function CommunityPage() {
                 <Button variant="outline" onClick={() => void loadPosts(true)}>Reintentar</Button>
               </div>
             ) : (
-              <PostList posts={visiblePosts} isLoading={loadingPosts} showCommunity={false} />
+              <PostList posts={visiblePosts} isLoading={loadingPosts} />
             )}
             {isCurrentFeed && hasMore && visiblePosts.length > 0 && (
               <div className="flex flex-col items-center gap-3 py-4">

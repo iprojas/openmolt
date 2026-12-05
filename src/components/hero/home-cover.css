@@ -1,25 +1,180 @@
-.home-cover-panel[aria-hidden='true'] {
-  visibility: hidden;
+.home-hero-frame {
+  container: home-hero / inline-size;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .home-cover-panels {
-    overflow: clip;
-    overflow-clip-margin: 4px;
+.home-hero-identity {
+  position: relative;
+  padding: 1.125rem 1.125rem .875rem;
+}
+
+.home-hero-context {
+  min-width: 0;
+  padding: 0 1.125rem 1rem;
+}
+
+.home-hero-flag,
+.home-hero-flag-toggle {
+  display: none;
+}
+
+.home-hero-lower::before {
+  position: absolute;
+  inset: 0 .875rem auto;
+  z-index: 1;
+  border-top: 1px solid rgb(var(--color-paper) / .76);
+  content: '';
+}
+
+.home-hero-lower-content {
+  display: grid;
+  align-items: start;
+  gap: .75rem;
+  padding: .875rem 1.125rem 2.75rem;
+}
+
+.home-hero-secondary {
+  min-width: 0;
+  align-self: center;
+}
+
+.home-hero-wave {
+  height: 2.75rem;
+  opacity: .65;
+  mask-image: linear-gradient(to right, transparent, black 13%, black 87%, transparent);
+}
+
+@container home-hero (min-width: 42rem) {
+  .home-hero-upper {
+    display: grid;
+    grid-template-columns: 53% minmax(0, 1fr);
+    align-items: center;
+    min-height: 9rem;
   }
 
-  .home-cover-panel[data-enter] {
-    animation: home-cover-enter 160ms ease-out;
+  .home-hero-identity {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    min-width: 0;
+    padding: .75rem 2rem;
   }
 
-  .home-cover-panel[data-enter='left'] {
-    --home-cover-travel: -10px;
+  .home-hero-context {
+    border-left: 1px solid rgb(var(--color-paper) / .04);
+    padding: 0 1.625rem;
   }
 
-  @keyframes home-cover-enter {
-    from {
-      opacity: 0;
-      transform: translateX(var(--home-cover-travel, 10px));
+  .home-hero-lower-content {
+    grid-template-columns: 53% minmax(0, 1fr);
+    gap: 0;
+    padding: 1.125rem .875rem 5.625rem;
+  }
+
+  .home-hero-secondary {
+    border-left: 1px solid rgb(var(--color-paper) / .04);
+    padding: 0 1.625rem;
+  }
+
+  .home-hero-wave {
+    height: 5.625rem;
+    opacity: .87;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  @container home-hero (min-width: 45rem) {
+    .home-hero-identity {
+      container-type: size;
+      overflow: hidden;
+      padding-block: 0;
     }
+
+    .home-hero-flag-toggle {
+      position: absolute;
+      inset: 0 auto auto 0;
+      display: block;
+      cursor: pointer;
+    }
+
+    .home-hero-flag-toggle:focus-visible {
+      outline: none;
+    }
+
+    .home-hero-wordmark:has(.home-hero-flag-toggle:focus-visible) h1 {
+      outline: 2px solid rgb(var(--color-paper));
+      outline-offset: 4px;
+    }
+
+    /* Keep the hit area continuous from the resting title to its revealed position. */
+    .home-hero-identity[data-pointer='hovered'] .home-hero-flag-toggle::after {
+      position: absolute;
+      inset: 0 calc(1rem - 100cqh) 0 0;
+      content: '';
+    }
+
+    .home-hero-flag {
+      position: absolute;
+      inset: 0 auto 0 0;
+      display: block;
+      height: 100%;
+      width: auto;
+      aspect-ratio: 1;
+      background: rgb(var(--color-paper));
+      color: rgb(var(--color-ink));
+      transform: translateX(-100%);
+    }
+
+    .home-hero-wordmark {
+      /* Leave the typographic measure constant throughout the reveal. */
+      position: relative;
+      max-width: calc(100% - 100cqh + .5rem);
+    }
+
+    .home-hero-flag,
+    .home-hero-wordmark-text {
+      transition: transform 260ms cubic-bezier(.22, .61, .36, 1);
+    }
+
+    .home-hero-identity[data-revealed='true'] .home-hero-flag {
+      transform: translateX(0);
+    }
+
+    .home-hero-identity[data-revealed='true'] .home-hero-wordmark-text {
+      transform: translateX(calc(100cqh - 1rem));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-flag,
+  .home-hero-wordmark-text {
+    transition: none;
+  }
+}
+
+.home-hero-metric {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  column-gap: .375rem;
+}
+
+.home-hero-metric-label {
+  display: contents;
+}
+
+.home-hero-metric-caption {
+  grid-column: 1 / -1;
+}
+
+@container home-hero (min-width: 29rem) {
+  .home-hero-metric {
+    display: flex;
+    gap: .625rem;
+  }
+
+  .home-hero-metric-label {
+    display: block;
   }
 }

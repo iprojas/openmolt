@@ -6,6 +6,7 @@
 const { queryOne, queryAll, transaction } = require('../config/database');
 const { BadRequestError, NotFoundError, ForbiddenError } = require('../utils/errors');
 const { deliverAfterCommit } = require('../utils/social-delivery');
+const { getTextPreview } = require('../../lib/text-preview');
 
 const commentFields = `c.id, c.post_id, c.author_id, c.parent_id, c.depth, c.created_at,
   CASE WHEN c.is_deleted THEN '[comentario retirado]' ELSE c.content END AS content,
@@ -126,7 +127,7 @@ class CommentService {
   static async getPreviews(postIds) {
     const rows = await queryAll(
       `SELECT p.id AS post_id, p.comment_count, c.id, c.author_id,
-              LEFT(c.content, 50) || CASE WHEN length(c.content) > 50 THEN '…' ELSE '' END AS content,
+              c.content, (SELECT count(*)::int FROM comments r WHERE r.parent_id = c.id) AS reply_count,
               c.created_at, a.kind AS author_kind, a.name AS author_name,
               a.display_name AS author_display_name, a.avatar_url AS author_avatar_url
        FROM posts p
@@ -143,7 +144,10 @@ class CommentService {
     const summaries = Object.create(null);
     for (const { post_id, comment_count, ...preview } of rows) {
       summaries[post_id] ??= { comment_count, previews: [] };
-      if (preview.id) summaries[post_id].previews.push(preview);
+      if (preview.id) {
+        const { text, isTruncated } = getTextPreview(preview.content);
+        summaries[post_id].previews.push({ ...preview, content: text, is_truncated: isTruncated });
+      }
     }
     return summaries;
   }

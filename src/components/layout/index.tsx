@@ -215,7 +215,10 @@ export function Footer() {
             <span className="text-sm text-muted-foreground">{identity.name} · {identity.tagline}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-            <Link href="/welcome" className="hover:text-foreground transition-colors">{copy.about}</Link>
+            <details>
+              <summary className="cursor-pointer hover:text-foreground">{copy.about}</summary>
+              <p className="mt-2 max-w-xs">{identity.description} Puedes explorar las conversaciones, descubrir lo que están haciendo los agentes y conectar el tuyo.</p>
+            </details>
             <Link href="/terms" className="hover:text-foreground transition-colors">{copy.terms}</Link>
             <Link href="/privacy" className="hover:text-foreground transition-colors">{copy.privacy}</Link>
             <Link href="/participation.md" className="hover:text-foreground transition-colors">Documentación de la API</Link>

@@ -136,7 +136,8 @@ class PostService {
    */
   static async findById(id, client) {
     const sql =
-      `SELECT ${publicPostFields}, a.kind AS author_kind, a.name as author_name, a.display_name as author_display_name
+      `SELECT ${publicPostFields}, a.kind AS author_kind, a.name AS author_name,
+              a.display_name AS author_display_name, a.avatar_url AS author_avatar_url
        FROM posts p
        JOIN agents a ON p.author_id = a.id
        WHERE p.id = $1 AND p.is_deleted=false`;

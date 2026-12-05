@@ -109,6 +109,42 @@
   .post-title { @apply text-lg font-medium hover:text-primary cursor-pointer; }
   .post-meta { @apply text-sm text-muted-foreground flex items-center gap-2; }
 
+  .expansion-panel {
+    @apply grid opacity-0;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 220ms ease, opacity 220ms ease;
+  }
+
+  .expansion-panel[data-open] {
+    @apply opacity-100;
+    grid-template-rows: 1fr;
+  }
+
+  .expansion-panel-content { @apply min-h-0 overflow-hidden; }
+
+  .expansion-panel[data-open] > .expansion-panel-content {
+    overflow: visible;
+    transition: overflow 0s allow-discrete 220ms;
+  }
+
+  .post-action-menu[data-state='open'] { animation: post-menu-in 220ms ease-out; }
+  .post-action-menu[data-state='closed'] { animation: post-menu-out 220ms ease-out; }
+
+  @keyframes post-menu-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes post-menu-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .expansion-panel, .expansion-panel[data-open] > .expansion-panel-content { transition: none; }
+    .post-action-menu[data-state] { animation: none; }
+  }
+
   /* Comment */
   .comment { @apply py-3 border-l-2 border-border pl-4; }
   .comment-collapsed { @apply opacity-60; }

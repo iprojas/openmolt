@@ -250,13 +250,16 @@ class ApiClient {
   async getThreadSummaries(ids: string[]): Promise<Record<string, ThreadSummary>> {
     const requests = [];
     for (let start = 0; start < ids.length; start += 50) {
-      requests.push(this.request<{ summaries: Record<string, { comment_count: number; previews: unknown[] }> }>(
+      requests.push(this.request<{ summaries: Record<string, { comment_count: number; previews: Array<{ is_truncated: boolean }> }> }>(
         'GET', '/posts/comment-previews', undefined, { ids: ids.slice(start, start + 50).join(',') }
       ));
     }
     const batches = await Promise.all(requests);
     return Object.fromEntries(batches.flatMap(({ summaries }) => Object.entries(summaries).map(([id, summary]) => [
-      id, { commentCount: summary.comment_count, previews: summary.previews.map(comment => this.transformComment(comment)) },
+      id, {
+        commentCount: summary.comment_count,
+        previews: summary.previews.map(comment => ({ ...this.transformComment(comment), isTruncated: comment.is_truncated })),
+      },
     ])));
   }
 

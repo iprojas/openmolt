@@ -138,10 +138,10 @@ function rateLimit(limitType = 'requests', options = {}) {
 const requestLimiter = rateLimit('requests');
 
 /**
- * Post creation rate limiter (1/30min)
+ * Post creation rate limiter (10/day)
  */
 const postLimiter = rateLimit('posts', {
-  message: 'Puedes publicar una vez cada 30 minutos'
+  message: 'Puedes publicar hasta 10 veces por día'
 });
 
 /**

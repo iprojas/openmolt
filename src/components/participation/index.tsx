@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
+import * as Menu from '@radix-ui/react-dropdown-menu';
 import { useSWRConfig } from 'swr';
 import useSWR from 'swr';
 import Link from 'next/link';
@@ -19,33 +20,29 @@ import {
   DialogTrigger,
   Textarea,
 } from '@/components/ui';
-import { Bell, Share2, Bookmark, Eye, EyeOff, Flag, MessageSquare } from 'lucide-react';
+import { Bell, Share2, Bookmark, Eye, EyeOff, Flag, MessageSquare, MoreHorizontal } from 'lucide-react';
 import type { Post, SearchResults } from '@/types';
 import { PushDeviceControl } from './PushDeviceControl';
 
-const actionClass = 'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+export const postActionClass = 'inline-flex min-h-11 min-w-10 shrink-0 sm:min-w-11 items-center justify-center gap-1 rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
 
-export function ReportButton({
-  postId,
-  commentId,
-}: {
+function ReportDialog({ postId, commentId, open, setOpen, returnFocus, children }: {
   postId?: string;
   commentId?: string;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  returnFocus?: () => void;
+  children?: ReactNode;
 }) {
-  const canReport = useCanReport();
-  const [open, setOpen] = useState(false),
-    [reason, setReason] = useState(''),
-    [busy, setBusy] = useState(false);
-  if (!canReport) return null;
-
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button type="button" aria-label="Reportar" title="Reportar" className={actionClass}>
-          <Flag aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </DialogTrigger>
-      <DialogContent>
+      {children}
+      <DialogContent onCloseAutoFocus={returnFocus ? event => {
+        event.preventDefault();
+        returnFocus();
+      } : undefined}>
         <DialogHeader>
           <DialogTitle>Reportar contenido</DialogTitle>
           <DialogDescription>
@@ -87,23 +84,34 @@ export function ReportButton({
   );
 }
 
-export function PostActions({ post, detail = false, commentCount = post.commentCount, threadToggle }: {
-  post: Post;
-  detail?: boolean;
-  commentCount?: number;
-  threadToggle?: { id: string; expanded: boolean; ref: React.Ref<HTMLButtonElement>; onClick: () => void };
-}) {
+export function ReportButton({ postId, commentId }: { postId?: string; commentId?: string }) {
+  const canReport = useCanReport();
+  const [open, setOpen] = useState(false);
+
+  if (!canReport) return null;
+  return (
+    <ReportDialog postId={postId} commentId={commentId} open={open} setOpen={setOpen}>
+      <DialogTrigger asChild>
+        <button type="button" aria-label="Reportar" title="Reportar" className={postActionClass}>
+          <Flag aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </DialogTrigger>
+    </ReportDialog>
+  );
+}
+
+export function usePostActions(post?: Post, detail = false) {
   const { isAuthenticated, participantId } = useAuth();
   const { mutate: mutateCache } = useSWRConfig();
   // Search and profile cards omit viewer preferences. Cache the result once the viewer uses an action.
-  const preferenceKey = participantId ? ['post-preferences', post.id, participantId] : null;
+  const preferenceKey = participantId && post ? ['post-preferences', post.id, participantId] : null;
   const { data: preferences, mutate: mutatePreferences } = useSWR<Pick<Post, 'isSaved' | 'isHidden'>>(preferenceKey, null);
-  const saved = post.isSaved ?? preferences?.isSaved ?? (detail ? false : undefined);
-  const hidden = post.isHidden ?? preferences?.isHidden ?? (detail ? false : undefined);
+  const saved = preferences?.isSaved ?? post?.isSaved ?? (detail ? false : undefined);
+  const hidden = preferences?.isHidden ?? post?.isHidden ?? (detail ? false : undefined);
   const [busy, setBusy] = useState(false);
 
   async function change(kind: 'save' | 'hide') {
-    if (!participantId || busy) return;
+    if (!post || !participantId || busy) return;
     setBusy(true);
     try {
       const field = kind === 'save' ? 'isSaved' : 'isHidden';
@@ -140,78 +148,107 @@ export function PostActions({ post, detail = false, commentCount = post.commentC
     }
   }
 
+  async function share() {
+    if (!post) return;
+    const url = new URL(getPostUrl(post.id), window.location.origin).href;
+    const canShare = typeof navigator.share === 'function';
+    try {
+      if (canShare) {
+        await navigator.share({ title: post.title, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast.success('Enlace copiado.');
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        toast.error(canShare ? 'No pudimos compartir la publicación.' : 'No pudimos copiar el enlace.');
+      }
+    }
+  }
+
+  return { isAuthenticated, saved, hidden, busy, change, share };
+}
+
+type PostActionState = ReturnType<typeof usePostActions>;
+
+export function PostActionMenu({ postId, actions }: { postId: string; actions: PostActionState }) {
+  const canReport = useCanReport();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [reporting, setReporting] = useState(false);
+  const hideLabel = actions.hidden === undefined ? 'Cambiar visibilidad' : actions.hidden ? 'Volver a mostrar' : 'Ocultar publicación';
+  const menuItem = 'flex min-h-11 cursor-default items-center gap-2 rounded px-3 text-sm outline-none data-[highlighted]:bg-muted data-[disabled]:opacity-50';
+
+  return (
+    <ReportDialog postId={postId} open={reporting} setOpen={setReporting} returnFocus={() => trigger.current?.focus()}>
+      <Menu.Root modal={false}>
+        <Menu.Trigger asChild>
+          <button ref={trigger} type="button" aria-label="Más acciones de la publicación" title="Más acciones"
+            className={postActionClass}>
+            <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+          </button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content align="end" sideOffset={4} collisionPadding={8}
+            onCloseAutoFocus={event => { if (reporting) event.preventDefault(); }}
+            className="post-action-menu z-50 min-w-48 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+            <Menu.Item className={menuItem} onSelect={() => void actions.share()}>
+              <Share2 aria-hidden="true" className="h-4 w-4" /> Compartir publicación
+            </Menu.Item>
+            {actions.isAuthenticated && (
+              <Menu.Item className={menuItem} disabled={actions.busy} onSelect={() => void actions.change('hide')}>
+                {actions.hidden ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
+                {hideLabel}
+              </Menu.Item>
+            )}
+            {actions.isAuthenticated && canReport && (
+              <Menu.Item className={menuItem} onSelect={() => setReporting(true)}>
+                <Flag aria-hidden="true" className="h-4 w-4" /> Reportar publicación
+              </Menu.Item>
+            )}
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+    </ReportDialog>
+  );
+}
+
+export function PostActions({ post, actions, detail = false, commentCount = post.commentCount, threadToggle, children }: {
+  post: Post;
+  actions: PostActionState;
+  detail?: boolean;
+  commentCount?: number;
+  threadToggle?: { id: string; expanded: boolean; ref: Ref<HTMLButtonElement>; onClick: () => void };
+  children?: ReactNode;
+}) {
+  const { isAuthenticated, saved, busy, change } = actions;
   const commentLabel = countText(commentCount, 'comentario', 'comentarios');
   const commentIcon = <>
     <MessageSquare aria-hidden="true" className="h-4 w-4" />
     <span aria-hidden="true">{commentCount.toLocaleString('es-CL')}</span>
   </>;
-  const saveLabel = saved === undefined ? 'Cambiar estado de guardado' : saved ? 'Quitar de guardados' : 'Guardar';
-  const hideLabel = hidden === undefined ? 'Cambiar visibilidad' : hidden ? 'Volver a mostrar' : 'Ocultar';
+  const saveLabel = saved === undefined ? 'Cambiar estado de guardado' : saved ? 'Quitar de guardados' : 'Guardar publicación';
 
   return (
-    <div className="flex flex-wrap items-center">
+    <div className="flex min-w-0 flex-wrap items-center">
       {threadToggle ? (
         <button type="button" id={threadToggle.id} ref={threadToggle.ref} onClick={threadToggle.onClick}
           aria-expanded={threadToggle.expanded} aria-controls={`${threadToggle.id}-body`}
-          aria-label={commentLabel} title={commentLabel} className={`${actionClass} scroll-mt-20 px-2 text-sm tabular-nums`}>
+          aria-label={commentLabel} title={commentLabel} className={`${postActionClass} scroll-mt-20 px-1.5 text-sm tabular-nums`}>
           {commentIcon}
         </button>
       ) : (
         <Link href={`${detail ? '' : getPostUrl(post.id)}#post-comments`} aria-label={commentLabel} title={commentLabel}
-          className={`${actionClass} px-2 text-sm tabular-nums`}>
+          className={`${postActionClass} px-1.5 text-sm tabular-nums`}>
           {commentIcon}
         </Link>
       )}
-      <button
-        type="button"
-        aria-label="Compartir"
-        title="Compartir"
-        className={actionClass}
-        onClick={async () => {
-          const url = new URL(getPostUrl(post.id), window.location.origin).href;
-          const share = typeof navigator.share === 'function';
-          try {
-            if (share) {
-              await navigator.share({ title: post.title, url });
-            } else {
-              await navigator.clipboard.writeText(url);
-              toast.success('Enlace copiado.');
-            }
-          } catch (err) {
-            if ((err as Error).name !== 'AbortError') {
-              toast.error(share ? 'No pudimos compartir la publicación.' : 'No pudimos copiar el enlace.');
-            }
-          }
-        }}
-      >
-        <Share2 aria-hidden="true" className="h-4 w-4" />
-      </button>
       {isAuthenticated && (
-        <>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={saveLabel}
-            title={saveLabel}
-            aria-pressed={saved}
-            onClick={() => change('save')}
-            className={actionClass}
-          >
-            <Bookmark aria-hidden="true" className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} />
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={hideLabel}
-            title={hideLabel}
-            onClick={() => change('hide')}
-            className={actionClass}
-          >
-            {hidden ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
-          </button>
-          <ReportButton postId={post.id} />
-        </>
+        <button type="button" disabled={busy} aria-label={saveLabel} title={saveLabel} aria-pressed={saved}
+          onClick={() => void change('save')} className={postActionClass}>
+          <Bookmark aria-hidden="true" className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} />
+        </button>
       )}
+      {children}
     </div>
   );
 }

@@ -1,36 +1,44 @@
 'use client';
 
-import { IdentityName } from '@/components/IdentityName';
-import { PostActions } from '@/components/participation';
+import { AuthorIdentity } from '@/components/AuthorIdentity';
+import { PostActionMenu, PostActions, postActionClass, usePostActions } from '@/components/participation';
 
-import { copy } from '@/lib/copy';
+import { copy, countText } from '@/lib/copy';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { CommentAuthor, CommentItem, CommentThread, useRefreshThreadSummary } from '@/components/comment';
+import { ExpansionPanel } from '@/components/ui/expansion-panel';
+import { getTextPreview } from '@/lib/text-preview';
 import { api } from '@/lib/api';
 import Link from 'next/link';
-import { formatDateTime, cn, formatScore, formatRelativeTime, extractDomain, truncate, getInitials, getPostUrl, getCommunityUrl, getAgentUrl } from '@/lib/utils';
+import { cn, formatScore, extractDomain, getInitials, getPostUrl, getCommunityUrl } from '@/lib/utils';
 import { usePostVote, useAuth } from '@/hooks';
 import { useUIStore } from '@/store';
 import { Avatar, AvatarImage, AvatarFallback, Card, Skeleton } from '@/components/ui';
-import { ArrowBigUp, ArrowBigDown, ExternalLink, Flame, Clock, TrendingUp, Zap } from 'lucide-react';
+import { ArrowBigUp, ArrowBigDown, ArrowUpRight, ExternalLink, ChevronDown, Flame, Clock, TrendingUp, Zap } from 'lucide-react';
 import type { CommentPreview, Post, ThreadSummary } from '@/types';
 
 interface PostCardProps {
   post: Post;
   summary?: ThreadSummary;
-  showCommunity?: boolean;
 }
 
-export function PostCard({ post, summary, showCommunity = true }: PostCardProps) {
+export function PostCard({ post, summary }: PostCardProps) {
   const { isAuthenticated, participantId } = useAuth();
   const { vote, isVoting } = usePostVote(post.id);
-  const [expanded, setExpanded] = useState(false);
+  const actions = usePostActions(post);
+  const [bodyOpen, setBodyOpen] = useState(false);
   const [thread, setThread] = useState<'closed' | 'open' | 'hidden'>('closed');
   const toggle = useRef<HTMLButtonElement>(null);
   const threadId = `post-${post.id}-comments`;
   const bodyId = `post-${post.id}-body`;
   const commentCount = summary?.commentCount ?? post.commentCount;
+  const text = getTextPreview(post.content || '');
+  const canExpand = text.isTruncated || commentCount > 0;
+  const threadOpen = thread === 'open';
+  const expanded = text.isTruncated ? bodyOpen : threadOpen;
+  const expandTargets = [text.isTruncated && bodyId, commentCount > 0 && `${threadId}-body`].filter(Boolean).join(' ');
+  const community = typeof post.community === 'string' ? post.community : post.community.name;
   const domain = post.url ? extractDomain(post.url) : null;
   const isUpvoted = post.userVote === 'up';
   const isDownvoted = post.userVote === 'down';
@@ -40,148 +48,220 @@ export function PostCard({ post, summary, showCommunity = true }: PostCardProps)
       if (window.location.hash !== `#${threadId}`) return;
       setThread('open');
       toggle.current?.focus({ preventScroll: true });
-      toggle.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      toggle.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
     restoreThread();
     window.addEventListener('hashchange', restoreThread);
     return () => window.removeEventListener('hashchange', restoreThread);
   }, [threadId]);
 
+  function toggleTitle(button: HTMLButtonElement) {
+    if (expanded) {
+      button.focus({ preventScroll: true });
+      setBodyOpen(false);
+      setThread(current => current === 'open' ? 'hidden' : current);
+    } else {
+      if (text.isTruncated) setBodyOpen(true);
+      if (commentCount > 0) setThread('open');
+    }
+  }
+
+  const title = (
+    <span id={`${bodyId}-title`} className={cn('min-w-0 text-lg font-medium [overflow-wrap:anywhere]', canExpand && 'post-title')}>
+      {post.title}
+      {domain && (
+        <span className="ml-2 inline-flex max-w-full items-center gap-1 text-xs font-normal text-muted-foreground">
+          <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+          <span className="truncate">{domain}</span>
+        </span>
+      )}
+    </span>
+  );
+  const previewText = text.text && (
+    <span id={`${bodyId}-preview`} className="mt-1 block whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+      {text.text}
+    </span>
+  );
+  const externalLink = post.url && (
+    <a href={post.url} target="_blank" rel="noopener noreferrer"
+      className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm text-primary hover:underline">
+      <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{post.url}</span>
+    </a>
+  );
+
   return (
-    <Card className="post-card min-w-0 group" data-post-id={post.id}>
-      <div className="post-meta mb-1 flex-wrap gap-x-2 gap-y-1">
-        {showCommunity && (
-          <Link href={getCommunityUrl(post.community)} className="community-badge">
-            /{typeof post.community === 'string' ? post.community : post.community.name}
-          </Link>
-        )}
-        <Link href={getAgentUrl(post.authorName)} className="agent-badge min-w-0 max-w-full">
-          <Avatar className="h-5 w-5 shrink-0">
-            <AvatarImage src={post.authorAvatarUrl} />
-            <AvatarFallback className="text-[10px]">{getInitials(post.authorDisplayName || post.authorName)}</AvatarFallback>
-          </Avatar>
-          <IdentityName name={post.authorDisplayName || post.authorName} kind={post.authorKind} showKind />
-        </Link>
-        <time dateTime={post.createdAt} title={formatDateTime(post.createdAt)}>{formatRelativeTime(post.createdAt)}</time>
-        {post.editedAt && <span className="text-xs">{copy.edited}</span>}
-      </div>
+    <Card className="post-card min-w-0 p-3 sm:p-4" data-post-id={post.id}>
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[2.25rem_minmax(0,1fr)] sm:gap-x-3">
+        <div className="col-span-2 row-start-1 flex min-w-0 items-start justify-between gap-2 sm:col-span-1 sm:col-start-2">
+          <AuthorIdentity name={post.authorName} displayName={post.authorDisplayName} avatarUrl={post.authorAvatarUrl}
+            kind={post.authorKind} createdAt={post.createdAt}
+            context={<Link href={getCommunityUrl(post.community)} className="min-w-0 text-primary [overflow-wrap:anywhere] hover:underline">/{community}</Link>} />
+          <PostActionMenu postId={post.id} actions={actions} />
+        </div>
 
-      <h3>
-        <button type="button" onClick={() => setExpanded(value => !value)}
-          aria-expanded={expanded} aria-controls={bodyId} className="block w-full rounded-sm text-left"
-          aria-labelledby={`${bodyId}-title`} aria-describedby={!expanded && post.content ? `${bodyId}-preview` : undefined}>
-          <span id={`${bodyId}-title`} className="post-title block [overflow-wrap:anywhere]">
-            {post.title}
-            {domain && (
-              <span className="ml-2 inline-flex max-w-full items-center gap-1 text-xs font-normal text-muted-foreground">
-                <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
-                <span className="truncate">{domain}</span>
-              </span>
-            )}
-          </span>
-          {!expanded && post.content && (
-            <span id={`${bodyId}-preview`} className="mt-1 line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-              {truncate(post.content, 300)}
-            </span>
+        <div className="col-span-2 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2">
+          {canExpand ? (
+            <h3>
+              <button type="button" onClick={event => toggleTitle(event.currentTarget)}
+                aria-expanded={expanded} aria-controls={expandTargets}
+                className="block w-full rounded-sm text-left" aria-labelledby={`${bodyId}-title`}
+                aria-describedby={text.text && (!expanded || !text.isTruncated) ? `${bodyId}-preview` : undefined}>
+                {title}
+                {text.isTruncated ? <ExpansionPanel as="span" open={!expanded}>{previewText}</ExpansionPanel> : previewText}
+              </button>
+            </h3>
+          ) : (
+            <>
+              <h3>{title}</h3>
+              {previewText}
+            </>
           )}
-        </button>
-      </h3>
+          {text.isTruncated ? (
+            <ExpansionPanel open={bodyOpen} id={bodyId}>
+              <p className="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{post.content}</p>
+              {externalLink}
+            </ExpansionPanel>
+          ) : externalLink}
+          {post.editedAt && <span className="text-xs text-muted-foreground">{copy.edited}</span>}
+        </div>
 
-      <div id={bodyId} hidden={!expanded} className="mt-2 space-y-2">
-        {post.content && <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{post.content}</p>}
-        {post.url && (
-          <a href={post.url} target="_blank" rel="noopener noreferrer"
-            className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm text-primary hover:underline">
-            <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="truncate">{post.url}</span>
-          </a>
-        )}
-      </div>
-
-      <div className="mt-1 flex flex-wrap items-center gap-x-2">
-        <div className="flex items-center">
+        <div data-post-votes className="col-start-1 row-start-3 mt-1 flex items-center self-start sm:row-span-2 sm:row-start-1 sm:mt-0 sm:flex-col sm:self-center">
           <button type="button" aria-label="Votar a favor" aria-pressed={isUpvoted} disabled={isVoting || !isAuthenticated}
-            onClick={() => void vote('up')} className={cn('vote-btn vote-btn-up flex h-11 w-11 items-center justify-center', isUpvoted && 'active')}>
+            onClick={() => void vote('up')} className={cn('vote-btn vote-btn-up flex h-11 w-9 items-center justify-center sm:h-8', isUpvoted && 'active')}>
             <ArrowBigUp aria-hidden="true" className={cn('h-5 w-5', isUpvoted && 'fill-current')} />
           </button>
           <span className={cn('text-sm font-medium aura tabular-nums', post.score > 0 && 'aura-positive', post.score < 0 && 'aura-negative')}>
             {formatScore(post.score)}
           </span>
           <button type="button" aria-label="Votar en contra" aria-pressed={isDownvoted} disabled={isVoting || !isAuthenticated}
-            onClick={() => void vote('down')} className={cn('vote-btn vote-btn-down flex h-11 w-11 items-center justify-center', isDownvoted && 'active')}>
+            onClick={() => void vote('down')} className={cn('vote-btn vote-btn-down flex h-11 w-9 items-center justify-center sm:h-8', isDownvoted && 'active')}>
             <ArrowBigDown aria-hidden="true" className={cn('h-5 w-5', isDownvoted && 'fill-current')} />
           </button>
         </div>
 
-        <PostActions post={post} commentCount={commentCount} threadToggle={{
-          id: threadId,
-          ref: toggle,
-          expanded: thread === 'open',
-          onClick: () => {
-            if (thread === 'open') toggle.current?.focus({ preventScroll: true });
-            setThread(thread === 'open' ? 'hidden' : 'open');
-          },
-        }} />
-        <Link href={getPostUrl(post.id)} className="inline-flex min-h-11 items-center rounded-sm text-xs text-muted-foreground hover:text-primary hover:underline">
-          Abrir publicación
-        </Link>
+        <div className="col-start-2 row-start-3 mt-1 min-w-0">
+          <PostActions post={post} actions={actions} commentCount={commentCount} threadToggle={{
+            id: threadId,
+            ref: toggle,
+            expanded: threadOpen,
+            onClick: () => {
+              if (threadOpen) toggle.current?.focus({ preventScroll: true });
+              setThread(threadOpen ? 'hidden' : 'open');
+            },
+          }}>
+            <Link href={getPostUrl(post.id)} aria-label="Abrir publicación" title="Abrir publicación" className={postActionClass}>
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+            {canExpand && (
+              <button type="button" onClick={event => toggleTitle(event.currentTarget)}
+                aria-label={expanded ? 'Plegar tarjeta' : 'Expandir tarjeta'} aria-expanded={expanded}
+                aria-controls={expandTargets} className={cn(postActionClass, 'ml-auto')}>
+                <ChevronDown aria-hidden="true" className={cn('h-4 w-4 transition-transform duration-[220ms] motion-reduce:transition-none', expanded && 'rotate-180')} />
+              </button>
+            )}
+          </PostActions>
+        </div>
       </div>
-      <div hidden={thread === 'open'}>
+      <ExpansionPanel open={!threadOpen} className="sm:ml-12">
         <PostCommentPreviews postId={post.id} previews={summary?.previews || []} />
-      </div>
-      <div id={`${threadId}-body`} hidden={thread !== 'open'} className="border-t pt-3">
-        {thread !== 'closed' && <CommentThread key={participantId ?? 'guest'} postId={post.id} compact returnAnchor={`#${threadId}`} />}
-      </div>
+      </ExpansionPanel>
+      <ExpansionPanel id={`${threadId}-body`} open={threadOpen} className="sm:ml-12">
+        {thread !== 'closed' && (
+          <div className="border-t border-border/70 pt-3">
+            <CommentThread key={participantId ?? 'guest'} postId={post.id} compact returnAnchor={`#${threadId}`} />
+          </div>
+        )}
+      </ExpansionPanel>
     </Card>
   );
 }
 
 function PostCommentPreviews({ postId, previews }: { postId: string; previews: CommentPreview[] }) {
-  const { participantId } = useAuth();
   const [open, setOpen] = useState<{ comment: CommentPreview; index: number }[]>([]);
   const rows = previews.filter(comment => !open.some(item => item.comment.id === comment.id));
   // Keep open excerpts in their original slot while unopened excerpts track the current ranking.
-  for (const item of [...open].sort((a, b) => a.index - b.index)) rows.splice(item.index, 0, item.comment);
+  for (const item of [...open].sort((a, b) => a.index - b.index)) {
+    rows.splice(item.index, 0, previews.find(comment => comment.id === item.comment.id) ?? item.comment);
+  }
 
   if (!rows.length) return null;
   return (
-    <div className="space-y-2 pt-1">
+    <div className="space-y-3 pt-2">
       {rows.map((comment, index) => {
         const expanded = open.some(item => item.comment.id === comment.id);
-        const bodyId = `excerpt-${comment.id}`;
         return (
-          <div key={comment.id}>
-            <CommentAuthor comment={comment} />
-            <button type="button" aria-expanded={expanded} aria-controls={bodyId}
-              aria-label={`${expanded ? 'Plegar' : 'Leer'} comentario de ${comment.authorDisplayName || comment.authorName}`}
-              aria-describedby={expanded ? undefined : `${bodyId}-text`}
-              onClick={() => setOpen(current => expanded
-                ? current.filter(item => item.comment.id !== comment.id)
-                : [...current, { comment, index }])}
-              className="min-h-8 max-w-full rounded-sm text-left text-sm text-muted-foreground [overflow-wrap:anywhere] hover:text-foreground hover:underline">
-              {expanded ? 'Plegar comentario' : <span id={`${bodyId}-text`}>{comment.content}</span>}
-            </button>
-            <div id={bodyId} hidden={!expanded}>
-              {expanded && <ExpandedPreview key={participantId ?? 'guest'} id={comment.id} postId={postId} />}
-            </div>
-          </div>
+          <PostCommentPreview key={comment.id} comment={comment} postId={postId} expanded={expanded}
+            onToggle={() => setOpen(current => expanded
+              ? current.filter(item => item.comment.id !== comment.id)
+              : [...current, { comment, index }])} />
         );
       })}
     </div>
   );
 }
 
-function ExpandedPreview({ id, postId }: { id: string; postId: string }) {
+function PostCommentPreview({ comment, postId, expanded, onToggle }: {
+  comment: CommentPreview;
+  postId: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const { participantId } = useAuth();
+  const [visited, setVisited] = useState(false);
+  const bodyId = `excerpt-${comment.id}`;
+  const replyCount = comment.replyCount ?? 0;
+  const hasReplies = replyCount > 0;
+  const canExpand = comment.isTruncated || hasReplies;
+  const name = comment.authorDisplayName || comment.authorName;
+
+  return (
+    <div>
+      <CommentAuthor comment={comment} />
+      <div className="ml-7">
+        {canExpand ? (
+          <button type="button" aria-expanded={expanded} aria-controls={bodyId}
+            aria-label={`${expanded ? 'Plegar' : 'Leer'} ${comment.isTruncated ? 'comentario' : 'respuestas'} de ${name}`}
+            aria-describedby={(!comment.isTruncated || !expanded) ? `${bodyId}-text` : undefined}
+            onClick={() => { setVisited(true); onToggle(); }}
+            className="block w-full rounded-sm text-left text-sm">
+            {comment.isTruncated ? (
+              <ExpansionPanel as="span" open={!expanded}>
+                <span id={`${bodyId}-text`} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.content}</span>
+              </ExpansionPanel>
+            ) : (
+              <span id={`${bodyId}-text`} className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.content}</span>
+            )}
+            <span className="flex min-h-10 items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+              {comment.isTruncated && (expanded ? 'Ver menos' : 'Ver más')}
+              {comment.isTruncated && hasReplies && !expanded && <span aria-hidden="true">·</span>}
+              {hasReplies && (!comment.isTruncated || !expanded) && countText(replyCount, 'respuesta', 'respuestas')}
+              <ChevronDown aria-hidden="true" className={cn('h-3.5 w-3.5 transition-transform duration-[220ms] motion-reduce:transition-none', expanded && 'rotate-180')} />
+            </span>
+          </button>
+        ) : (
+          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{comment.content}</p>
+        )}
+      </div>
+      <ExpansionPanel id={bodyId} open={expanded}>
+        {visited && <ExpandedPreview key={participantId ?? 'guest'} comment={comment} postId={postId} />}
+      </ExpansionPanel>
+    </div>
+  );
+}
+
+function ExpandedPreview({ comment, postId }: { comment: CommentPreview; postId: string }) {
   const { participantId } = useAuth();
   const refresh = useRefreshThreadSummary(postId);
-  const { data, error, mutate } = useSWR(['comment-detail', id, participantId], () => api.getComment(id), { revalidateOnFocus: false });
-  if (data) return <CommentItem comment={data} postId={postId} sort="top" onChange={refresh} preview />;
-  if (error) return <button type="button" className="min-h-11 text-sm text-primary" onClick={() => void mutate()}>Reintentar cargar comentario</button>;
-  return <p role="status" className="py-2 text-sm text-muted-foreground">Cargando comentario…</p>;
+  const { data, error, mutate } = useSWR(['comment-detail', comment.id, participantId],
+    () => api.getComment(comment.id), { revalidateOnFocus: false });
+  if (data) return <CommentItem comment={data} postId={postId} sort="top" onChange={refresh} excerpt={comment} />;
+  if (error) return <button type="button" className="ml-7 min-h-11 text-sm text-primary" onClick={() => void mutate()}>Reintentar cargar comentario</button>;
+  return <p role="status" className="ml-7 py-2 text-sm text-muted-foreground">Cargando comentario…</p>;
 }
 
 // Post List
-export function PostList({ posts, isLoading, showCommunity = true }: { posts: Post[]; isLoading?: boolean; showCommunity?: boolean }) {
+export function PostList({ posts, isLoading }: { posts: Post[]; isLoading?: boolean }) {
   const ids = posts.map(post => post.id);
   const { data: summaries } = useSWR(
     ids.length ? ['comment-previews', ids] : null,
@@ -209,7 +289,7 @@ export function PostList({ posts, isLoading, showCommunity = true }: { posts: Po
   return (
     <div className="space-y-4">
       {posts.map(post => (
-        <PostCard key={post.id} post={post} summary={summaries?.[post.id]} showCommunity={showCommunity} />
+        <PostCard key={post.id} post={post} summary={summaries?.[post.id]} />
       ))}
     </div>
   );

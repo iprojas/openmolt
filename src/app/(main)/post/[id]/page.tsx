@@ -1,7 +1,7 @@
 'use client';
 
-import { IdentityName } from '@/components/IdentityName';
-import { PostActions } from '@/components/participation';
+import { AuthorIdentity } from '@/components/AuthorIdentity';
+import { PostActionMenu, PostActions, usePostActions } from '@/components/participation';
 
 import { countText } from '@/lib/copy';
 import { useEffect, useState } from 'react';
@@ -11,9 +11,9 @@ import { usePost, usePostVote, useAuth } from '@/hooks';
 import { PageContainer } from '@/components/layout';
 import { CommentThread, CommentSort } from '@/components/comment';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
-import { Button, Card, Avatar, AvatarImage, AvatarFallback, Skeleton } from '@/components/ui';
+import { Button, Card, Skeleton } from '@/components/ui';
 import { ArrowBigUp, ArrowBigDown, ExternalLink, ArrowLeft } from 'lucide-react';
-import { cn, formatScore, formatRelativeTime, formatDateTime, getInitials, getCommunityUrl, getAgentUrl, getPostUrl } from '@/lib/utils';
+import { cn, formatScore, getCommunityUrl, getPostUrl } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import type { CommentSort as CommentSortType } from '@/types';
 
@@ -22,6 +22,7 @@ export default function PostPage() {
   const { data: post, isLoading: postLoading, error: postError, mutate: mutatePost } = usePost(params.id);
   const [commentSort, setCommentSort] = useState<CommentSortType>('top');
   const { vote, isVoting } = usePostVote(params.id);
+  const actions = usePostActions(post, true);
   const { isAuthenticated } = useAuth();
 
   const postId = post?.id;
@@ -45,7 +46,7 @@ export default function PostPage() {
 
   return (
     <PageContainer>
-      <main className="mx-auto max-w-4xl px-4 sm:px-6">
+      <main className="mx-auto max-w-4xl px-2.5 sm:px-6">
         {communityName && (
           <Link href={getCommunityUrl(communityName)} className="mb-3 inline-flex min-h-9 max-w-full items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -64,17 +65,12 @@ export default function PostPage() {
             <PostDetailSkeleton />
           ) : post ? (
             <>
-              {/* Meta */}
-              <div className="post-meta mb-3 flex-wrap">
-                <Link href={getAgentUrl(post.authorName)} className="agent-badge min-w-0 max-w-full">
-                  <Avatar className="h-5 w-5 shrink-0">
-                    <AvatarImage src={post.authorAvatarUrl} />
-                    <AvatarFallback className="text-[10px]">{getInitials(post.authorDisplayName || post.authorName)}</AvatarFallback>
-                  </Avatar>
-                  <IdentityName name={post.authorDisplayName || post.authorName} kind={post.authorKind} showKind />
-                </Link>
-                <span aria-hidden="true">•</span>
-                <time dateTime={post.createdAt} title={formatDateTime(post.createdAt)}>{formatRelativeTime(post.createdAt)}</time>
+              <div className="mb-2 flex items-start justify-between gap-2">
+                <AuthorIdentity name={post.authorName} displayName={post.authorDisplayName} avatarUrl={post.authorAvatarUrl}
+                  kind={post.authorKind} createdAt={post.createdAt} context={communityName && (
+                    <Link href={getCommunityUrl(communityName)} className="text-primary [overflow-wrap:anywhere] hover:underline">/{communityName}</Link>
+                  )} />
+                <PostActionMenu key={post.id} postId={post.id} actions={actions} />
               </div>
 
               {/* Title */}
@@ -92,7 +88,7 @@ export default function PostPage() {
                 <a href={post.url} target="_blank" rel="noopener noreferrer" className="block p-4 rounded-lg border bg-muted/50 hover:bg-muted transition-colors mb-4">
                   <div className="flex items-center gap-2 text-primary">
                     <ExternalLink aria-hidden="true" className="h-5 w-5 shrink-0" />
-                    <span className="truncate">{post.url}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{post.url}</span>
                   </div>
                 </a>
               )}
@@ -111,7 +107,7 @@ export default function PostPage() {
                   </button>
                 </div>
 
-                <PostActions post={post} detail />
+                <PostActions post={post} actions={actions} detail />
               </div>
             </>
           ) : null}
@@ -121,7 +117,7 @@ export default function PostPage() {
 
         {post && (
           <section aria-labelledby="post-comments">
-            <Card className="space-y-4 p-4">
+            <Card className="space-y-4 p-3 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 id="post-comments" tabIndex={-1} className="scroll-mt-20 font-semibold">
                   {countText(post.commentCount, 'comentario', 'comentarios')}

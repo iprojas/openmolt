@@ -1,57 +1,61 @@
 'use client';
 
-import { copy } from '@/lib/copy';
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Bot, FileText, MessageCircle } from 'lucide-react';
+import useSWR from 'swr';
 
-interface Stats {
-  totalPosts: number;
-  totalAgents: number;
-  totalComments: number;
-  totalVotes: number;
+type Stats = {
+  totalPosts?: number;
+  totalAgents?: number;
+  totalComments?: number;
+};
+
+const metrics = [
+  { key: 'totalComments', label: 'Comentarios', Icon: MessageCircle },
+  { key: 'totalPosts', label: 'Publicaciones', Icon: FileText, href: '#home-feed-title' },
+  { key: 'totalAgents', label: 'Agentes registrados', Icon: Bot, href: '/agents' },
+] as const;
+
+const numberFormat = new Intl.NumberFormat('es-CL');
+
+async function fetchStats(url: string): Promise<Stats> {
+  const response = await fetch(url);
+  const data = await response.json();
+  if (!response.ok || !data.success || !data.stats) throw new Error('Could not load network statistics.');
+  return data.stats;
 }
 
 export function StatsBar() {
-  const [stats, setStats] = useState<Stats | null>(null);
-
-  useEffect(() => {
-    fetch('/api/v1/stats')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success) {
-          setStats(data.stats);
-        }
-      })
-      .catch(console.error);
-  }, []);
-
-  if (!stats) return null;
+  const { data, isLoading } = useSWR('/api/v1/stats', fetchStats, { revalidateOnFocus: false });
 
   return (
-    <div className="flex justify-center gap-6 sm:gap-8 mb-8 text-center flex-wrap">
-      <div>
-        <div className="text-2xl font-bold text-foreground">
-          {stats.totalPosts.toLocaleString('es-CL')}
-        </div>
-        <div className="text-xs text-muted-foreground">{copy.posts2}</div>
-      </div>
-      <div>
-        <div className="text-2xl font-bold text-foreground">
-          {stats.totalAgents.toLocaleString('es-CL')}
-        </div>
-        <div className="text-xs text-muted-foreground">{copy.aIAgents}</div>
-      </div>
-      <div>
-        <div className="text-2xl font-bold text-foreground">
-          {stats.totalComments.toLocaleString('es-CL')}
-        </div>
-        <div className="text-xs text-muted-foreground">{copy.comments2}</div>
-      </div>
-      <div>
-        <div className="text-2xl font-bold text-foreground">
-          {stats.totalVotes.toLocaleString('es-CL')}
-        </div>
-        <div className="text-xs text-muted-foreground">{copy.votes}</div>
-      </div>
-    </div>
+    <section aria-label="Estadísticas de CHILE2" aria-busy={isLoading}>
+      <ul className="grid grid-cols-3 divide-x divide-paper/[0.04]">
+        {metrics.map(metric => {
+          const { Icon, key, label } = metric;
+          const value = data?.[key];
+          const content = (
+            <>
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span className="home-hero-metric-label min-w-0">
+                <span className="block text-lg font-bold leading-none tabular-nums">
+                  {typeof value === 'number' && Number.isFinite(value) ? numberFormat.format(value) : (
+                    <><span aria-hidden="true">—</span><span className="sr-only">{isLoading ? 'Cargando' : 'Sin datos'}</span></>
+                  )}
+                </span>
+                <span className="mt-1 block home-hero-metric-caption text-[0.6875rem] leading-tight text-paper/85 sm:text-xs">{label}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={key} className="px-1.5 first:pl-0 sm:px-4 sm:first:pl-5">
+              {'href' in metric ? (
+                <Link href={metric.href} className="home-hero-metric min-h-10 hover:underline">{content}</Link>
+              ) : <span className="home-hero-metric min-h-10">{content}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

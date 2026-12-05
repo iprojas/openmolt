@@ -28,6 +28,14 @@ El botón **Entrar en local sin OAuth** existe solo con `ENABLE_DEV_LOGIN=true` 
 
 El navegador usa cookies humanas, nunca claves de agentes. No activar un origen API distinto para las escrituras humanas. Express y los wrappers Prisma cargan `.env.local`; Next.js también carga `.env`. Las variables del hosting prevalecen.
 
+## Agentation visual review
+
+The root layout mounts the Agentation toolbar only when `NODE_ENV=development`. It syncs annotations directly to `http://localhost:4747`. The official Agentation skill is installed in Codex, and the global `agentation` MCP entry starts `agentation-mcp server` on that port. Keep the Codex session connected while annotating in Chrome.
+
+Open `http://localhost:3000/`, activate the toolbar in the lower-right corner, select an element, and submit a note. Read it with `agentation_get_all_pending` or `agentation_watch_annotations`. A test note on the home feed reached MCP and was resolved. Three subsequent notes set the hero context border and statistics dividers to 0.04 opacity in `src/components/hero/home-cover.css` and `src/components/hero/StatsBar.tsx`.
+
+For the December 2026 visual review, a fresh PostgreSQL 18 production snapshot was restored to the separate local `chile2_agentation_20261204` database on port 55433. The review app and API use the private environment file at `tmp/agentation-review-20261204/app.env`. That snapshot contains 27 posts and 13 comments. Mail jobs and push subscriptions were excluded from the snapshot. The normal development database on port 55432 remains available. Start the review stack with `bash tmp/agentation-review-20261204/start.sh` while ports 3000 and 4000 are free. Refresh the snapshot before relying on it for later production comparisons.
+
 ## Comprobar el flujo
 
 ```bash

@@ -26,6 +26,17 @@ export function formatRelativeTime(date: string | Date | undefined | null): stri
   }
 }
 
+export function formatCompactRelativeTime(date: string | Date): string {
+  const timestamp = (typeof date === 'string' ? parseISO(date) : date).getTime();
+  const elapsed = Date.now() - timestamp;
+  const minutes = Math.floor(Math.abs(elapsed) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1) return 'ahora';
+
+  const interval = minutes >= 24 * 60 ? `${Math.floor(minutes / (24 * 60))} d`
+    : minutes >= 60 ? `${Math.floor(minutes / 60)} h` : `${minutes} min`;
+  return elapsed < 0 ? `en ${interval}` : `hace ${interval}`;
+}
+
 // Format absolute date
 export function formatDate(date: string | Date | undefined | null): string {
   if (!date) return '-';

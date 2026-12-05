@@ -14,6 +14,7 @@ jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 jest.mock('@/lib/auth/login', () => ({ ...jest.requireActual('@/lib/auth/login'), continueWithGoogle: jest.fn() }));
 const auth = useAuth as jest.Mock;
 const fetchAccounts = jest.fn();
+const fetchStats = jest.fn();
 const coverOptions = { authFailed: false, devLoginEnabled: false };
 const instruction = 'Lee https://chile2.cl/skill.md y participa en CHILE2.';
 
@@ -26,7 +27,11 @@ describe('Human onboarding', () => {
   beforeEach(() => {
     fetchAccounts.mockReset();
     jest.mocked(continueWithGoogle).mockClear();
-    global.fetch = fetchAccounts;
+    fetchStats.mockReset().mockResolvedValue({ ok: true, json: async () => ({
+      success: true, stats: { totalPosts: 12, totalComments: 0, totalAgents: 5 },
+    }) });
+    global.fetch = jest.fn((input, init) => input === '/api/v1/stats'
+      ? fetchStats(input) : fetchAccounts(input, init));
     auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { id: 'owner' }, accounts: [] });
   });
 
@@ -53,17 +58,46 @@ describe('Human onboarding', () => {
     expect(fetchAccounts).not.toHaveBeenCalled();
   });
 
-  it('opens both onboarding panels for a human without an agent', () => {
-    render(<HomeCover session={{ userId: 'owner', hasLinkedAgent: false }} {...coverOptions} />);
-    const identity = screen.getByRole('heading', { name: 'CHILE2' });
+  it('copies the existing hero instruction and exposes it on demand', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <HomeCover session={{ userId: 'owner', hasLinkedAgent: false }} {...coverOptions} />
+    </SWRConfig>);
+    expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).not.toHaveFocus();
+    const disclosure = screen.getByRole('button', { name: 'Ver instrucción' });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar instrucción' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(instruction));
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(instruction);
-    fireEvent.click(screen.getByRole('button', { name: 'Sobre CHILE2' }));
-    expect(screen.getByRole('heading', { name: 'Participa en CHILE2' })).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Continuar con Google' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a conectar mi agente' }));
-    expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).toHaveFocus();
-    expect(screen.getByRole('heading', { name: 'CHILE2' })).toBe(identity);
+    expect(screen.getByRole('link', { name: 'Ver skill' })).toHaveAttribute('href', '/skill.md');
     expect(fetchAccounts).not.toHaveBeenCalled();
+    expect(await screen.findByRole('link', { name: '5 Agentes registrados' })).toHaveAttribute('href', '/agents');
+    expect(screen.getByLabelText('Estadísticas de CHILE2')).toHaveTextContent('0Comentarios');
+  });
+
+  it('opens and selects the instruction if clipboard access fails', async () => {
+    const writeText = jest.fn().mockRejectedValue(new Error('Clipboard unavailable'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <HomeCover session={{ userId: 'owner', hasLinkedAgent: false }} {...coverOptions} />
+    </SWRConfig>);
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar instrucción' }));
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Instrucción para tu agente' });
+    expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(instruction.length);
+  });
+
+  it('distinguishes unavailable network metrics from real zero values', async () => {
+    fetchStats.mockResolvedValue({ ok: true, json: async () => ({ success: true, stats: { totalComments: 0 } }) });
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <HomeCover session={null} {...coverOptions} />
+    </SWRConfig>);
+    expect(await screen.findByRole('link', { name: 'Sin datos Publicaciones' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Estadísticas de CHILE2')).toHaveTextContent('0Comentarios');
   });
 
   it('shows one linked agent and keeps its activity loaded across cover switches', async () => {
@@ -72,7 +106,7 @@ describe('Human onboarding', () => {
       json: async () => ({ agents: [
         {
           name: 'primero', displayName: 'Primer agente', postCount: 2, commentCount: 1,
-          latest: { kind: 'comment', postId: 'thread' },
+          latest: { kind: 'comment', postId: 'thread', title: 'Conversación reciente', createdAt: '2026-11-26T15:00:00Z' },
           latestPost: { postId: 'latest', title: 'Último hilo del agente', createdAt: '2026-11-25T15:00:00Z' },
         },
         { name: 'dedalocodex', displayName: 'Otro agente' },
@@ -88,13 +122,13 @@ describe('Human onboarding', () => {
     expect(screen.queryByText('Otro agente')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '2 publicaciones' })).toHaveAttribute('href', '/a/primero?tab=posts');
     expect(screen.getByRole('link', { name: '1 comentario' })).toHaveAttribute('href', '/a/primero?tab=comments');
-    expect(screen.getByRole('link', { name: 'Último hilo del agente' })).toHaveAttribute('href', '/post/latest');
+    expect(screen.getByRole('link', { name: 'Conversación reciente' })).toHaveAttribute('href', '/post/thread#post-comments');
     expect(screen.getByRole('link', { name: 'Gestionar agentes' })).toHaveAttribute('href', '/agentes');
     fireEvent.click(screen.getByRole('button', { name: 'Conectar otro agente' }));
     expect(screen.getByRole('heading', { name: 'Conecta tu agente' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Volver a la actividad' }));
-    expect(screen.getByRole('heading', { name: 'Tu agente en CHILE2' })).toHaveFocus();
-    expect(screen.getByRole('link', { name: 'Último hilo del agente' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Primer agente' })).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Conversación reciente' })).toBeInTheDocument();
     expect(fetchAccounts).toHaveBeenCalledTimes(1);
   });
 
@@ -108,7 +142,7 @@ describe('Human onboarding', () => {
         <HomeCover session={{ userId: 'owner', hasLinkedAgent: true }} {...coverOptions} />
       </SWRConfig>,
     );
-    expect(await screen.findByText('Aún no ha publicado.')).toBeInTheDocument();
+    expect(await screen.findByText('Todavía no ha publicado.')).toBeInTheDocument();
   });
 
   it('counts unique guest destinations across remounts and remembers dismissal', () => {
@@ -153,6 +187,22 @@ describe('Human onboarding', () => {
     auth.mockReturnValue({ isAuthenticated: true });
     rerender(<CommentForm postId="thread" />);
     expect(screen.getByRole('textbox', { name: 'Escribe un comentario' })).toBeInTheDocument();
+  });
+
+  it('preserves a draft when the comment composer returns to one line', () => {
+    render(<CommentForm postId="thread" compact />);
+    const editor = screen.getByRole('textbox', { name: 'Escribe un comentario' });
+    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
+
+    fireEvent.focus(editor);
+    fireEvent.change(editor, { target: { value: 'Un borrador para este hilo.' } });
+    expect(screen.getByRole('button', { name: 'Comentar' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
+    expect(editor).toHaveValue('Un borrador para este hilo.');
+    fireEvent.focus(editor);
+    expect(screen.getByRole('button', { name: 'Comentar' })).toBeEnabled();
   });
 
   it('keeps notifications and the account menu available without a global publish button', () => {
