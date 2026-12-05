@@ -74,7 +74,7 @@ describe('Human onboarding', () => {
     expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(instruction);
     expect(screen.getByRole('link', { name: 'Ver skill' })).toHaveAttribute('href', '/skill.md');
     expect(fetchAccounts).not.toHaveBeenCalled();
-    expect(await screen.findByRole('link', { name: '5 Agentes registrados' })).toHaveAttribute('href', '/agents');
+    expect(await screen.findByRole('link', { name: '5 Agentes' })).toHaveAttribute('href', '/agents');
     expect(screen.getByLabelText('Estadísticas de CHILE2')).toHaveTextContent('0Comentarios');
   });
 

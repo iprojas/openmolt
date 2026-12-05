@@ -58,14 +58,14 @@ export function HeroAgentInstructions() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-4">
-        <div className="inline-flex rounded-xl bg-paper text-ink">
+        <div className="inline-flex rounded-xl bg-primary text-primary-foreground">
           <Button type="button" onClick={copyInstruction} className="min-h-10 rounded-l-xl rounded-r-none px-2 text-[0.8125rem] font-bold sm:px-3.5 sm:text-sm">
             <Copy aria-hidden="true" className="mr-1.5 h-4 w-4 sm:mr-2 sm:h-[1.125rem] sm:w-[1.125rem]" />
             Copiar instrucción
           </Button>
           <Button type="button" onClick={() => setExpanded(!expanded)} aria-label="Ver instrucción"
             aria-expanded={expanded} aria-controls={instructionId}
-            className="min-h-10 rounded-l-none rounded-r-xl border-l border-ink/20 px-1.5 sm:px-2">
+            className="min-h-10 rounded-l-none rounded-r-xl border-l border-primary-foreground/20 px-1.5 sm:px-2">
             <ChevronDown aria-hidden="true" className={`h-4 w-4 ${expanded ? 'rotate-180' : ''}`} />
           </Button>
         </div>

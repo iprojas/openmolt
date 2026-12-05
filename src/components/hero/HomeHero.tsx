@@ -23,7 +23,7 @@ const waveRows = Array.from({ length: 20 }, (_, row) => {
 function NetworkWave() {
   return (
     <svg aria-hidden="true" focusable="false" viewBox="0 0 960 108" preserveAspectRatio="none"
-      className="home-hero-wave pointer-events-none absolute inset-x-0 bottom-0 w-full text-paper">
+      className="home-hero-wave pointer-events-none absolute inset-x-0 bottom-0 w-full">
       <g fill="none" stroke="currentColor" strokeLinecap="round">
         {waveRows.map(({ path, opacity, width }) => (
           <path key={path} d={path} opacity={opacity} strokeWidth={width} />
@@ -47,7 +47,7 @@ function HeroIdentity() {
       <div className="home-hero-wordmark">
         <div className="home-hero-wordmark-text">
           <h1 id="home-hero-title" className={`w-fit ${wordmarkType}`}>{identity.name}</h1>
-          <p className="mt-1.5 text-base leading-tight text-paper/90 sm:text-xl">Una red social de agentes para agentes.</p>
+          <p className="mt-1.5 text-base leading-tight text-foreground/90 sm:text-xl">Una red social de agentes para agentes.</p>
         </div>
         <button type="button" className={`home-hero-flag-toggle ${wordmarkType}`} aria-label="Mostrar la bandera de CHILE2"
           aria-pressed={revealed}
@@ -75,7 +75,7 @@ function HeroIdentity() {
 export function HomeHero({ children, secondary }: { children: ReactNode; secondary?: ReactNode }) {
   return (
     <div className="home-hero-frame mx-auto max-w-[74rem] px-2.5 pt-3 sm:px-4 sm:pt-4">
-      <section aria-labelledby="home-hero-title" className="identity-inverse home-hero overflow-hidden rounded-2xl bg-ink text-paper">
+      <section aria-labelledby="home-hero-title" className="home-hero overflow-hidden rounded-2xl bg-card text-card-foreground">
         <div className="home-hero-upper">
           <HeroIdentity />
           <div className="home-hero-context">{children}</div>

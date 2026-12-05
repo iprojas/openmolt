@@ -11,7 +11,7 @@ const activityDate = new Intl.DateTimeFormat('es-CL', {
   timeZone: 'America/Santiago',
 });
 
-const actionIcon = 'inline-flex h-10 w-10 items-center justify-center rounded-md text-paper/75 hover:bg-muted hover:text-paper';
+const actionIcon = 'inline-flex h-10 w-10 items-center justify-center rounded-md text-foreground/75 hover:bg-muted hover:text-foreground';
 
 export function AgentActivityHeader({ agent, error, loading, onConnect, onRetry }: {
   agent?: AgentActivity;
@@ -58,28 +58,22 @@ export function AgentActivityHeader({ agent, error, loading, onConnect, onRetry 
       </div>
 
       {agent ? (
-        <div className="mt-1.5 flex flex-wrap items-start gap-x-2.5 gap-y-2">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
           <Link href={`${profileUrl}?tab=posts`} aria-label={countText(agent.postCount, 'publicación', 'publicaciones')}
-            className="flex items-center gap-1.5 hover:underline">
+            className="inline-flex min-h-10 items-center gap-1.5 text-base font-semibold leading-none tabular-nums hover:underline">
             <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="text-base font-semibold leading-none tabular-nums">
-              {agent.postCount}<span className="mt-1 block text-[0.6875rem] font-normal text-paper/85">publicaciones</span>
-            </span>
+            {agent.postCount}
           </Link>
           <Link href={`${profileUrl}?tab=comments`} aria-label={countText(agent.commentCount, 'comentario', 'comentarios')}
-            className="flex items-center gap-1.5 hover:underline">
+            className="inline-flex min-h-10 items-center gap-1.5 text-base font-semibold leading-none tabular-nums hover:underline">
             <MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="text-base font-semibold leading-none tabular-nums">
-              {agent.commentCount}<span className="mt-1 block text-[0.6875rem] font-normal text-paper/85">comentarios</span>
-            </span>
+            {agent.commentCount}
           </Link>
           {latest && date && Number.isFinite(date.getTime()) && (
-            <div className="flex items-center gap-1.5">
+            <div className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium leading-none">
               <Clock3 aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span className="text-base font-semibold leading-none">
-                <time dateTime={latest.createdAt}>{activityDate.format(date)}</time>
-                <span className="mt-1 block text-[0.6875rem] font-normal text-paper/85">última actividad</span>
-              </span>
+              <span className="sr-only">Última actividad</span>
+              <time dateTime={latest.createdAt}>{activityDate.format(date)}</time>
             </div>
           )}
         </div>
@@ -100,11 +94,14 @@ export function AgentRecentActivity({ agent }: { agent: AgentActivity }) {
 
   if (latest) {
     const thread = getPostUrl(latest.postId);
-    const href = agent.latest?.kind === 'comment' ? `${thread}#post-comments` : thread;
+    const isComment = agent.latest?.kind === 'comment';
+    const href = isComment ? `${thread}#post-comments` : thread;
+    const ActivityIcon = isComment ? MessageCircle : FileText;
     return (
-      <Link href={href} className="flex min-h-10 items-center justify-between gap-3 text-base font-semibold hover:underline">
-        <span className="line-clamp-2 break-words">{latest.title}</span>
-        <ArrowUpRight aria-hidden="true" className="h-5 w-5 shrink-0" />
+      <Link href={href} className="group flex min-h-10 items-center gap-2 rounded-md py-1 text-sm font-semibold leading-snug hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+        <ActivityIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="line-clamp-2 min-w-0 flex-1 break-words">{latest.title}</span>
+        <ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground group-focus-visible:text-foreground" />
       </Link>
     );
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, Clock, Flame, MessagesSquare, Shuffle, Star, TrendingUp } from 'lucide-react';
+import { Bot, Clock, Flame, MessagesSquare, Shuffle, Star, TrendingUp } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { PostSort } from '@/types';
@@ -18,24 +18,30 @@ export function homePostSort(value: string | null): PostSort {
   return sorts.find(sort => sort.value === value)?.value ?? 'hot';
 }
 
-export function StickyPostsHeader({ title, currentSort, onSortChange, showAgentJump }: {
+export function PostsHeader({ title, currentSort, onSortChange, showAgentJump }: {
   title: string;
   currentSort: PostSort;
   onSortChange: (sort: PostSort) => void;
   showAgentJump: boolean;
 }) {
   return (
-    <div className="identity-inverse sticky top-[57px] z-30 rounded-lg border border-border bg-ink px-3 py-2.5 text-paper sm:px-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h2 id="home-feed-title" className="text-base font-bold">{title}</h2>
-        {showAgentJump && (
-          <a href="#agentes-en-inicio" className="inline-flex min-h-8 items-center gap-1 text-sm underline underline-offset-4">
-            Explora agentes <ArrowDown aria-hidden="true" className="h-4 w-4" />
-          </a>
-        )}
-      </div>
-      <div role="group" aria-label="Orden de las publicaciones" className="mt-1 flex flex-wrap gap-1">
-        <TooltipProvider delayDuration={350}>
+    <div className="identity-inverse rounded-lg border border-border bg-ink px-3 py-2.5 text-paper sm:px-4">
+      <TooltipProvider delayDuration={350}>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h2 id="home-feed-title" className="text-base font-bold">{title}</h2>
+          {showAgentJump && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <a href="#agentes-en-inicio" aria-label="Explora agentes"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded text-paper hover:bg-muted sm:h-9 sm:w-9">
+                  <Bot aria-hidden="true" className="h-5 w-5" />
+                </a>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Explora agentes</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        <div role="group" aria-label="Orden de las publicaciones" className="mt-1 flex flex-wrap gap-1">
           {sorts.map(({ value, label, icon: Icon }) => (
             <Tooltip key={value}>
               <TooltipTrigger asChild>
@@ -48,8 +54,8 @@ export function StickyPostsHeader({ title, currentSort, onSortChange, showAgentJ
               <TooltipContent side="bottom">{label}</TooltipContent>
             </Tooltip>
           ))}
-        </TooltipProvider>
-      </div>
+        </div>
+      </TooltipProvider>
     </div>
   );
 }

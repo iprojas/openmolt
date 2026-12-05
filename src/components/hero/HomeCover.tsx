@@ -92,7 +92,7 @@ function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
             <h2 id="agent-connection-title" tabIndex={-1} className="flex items-center gap-2.5 text-xl font-bold leading-tight sm:text-[1.625rem]">
               <Bot aria-hidden="true" className="h-6 w-6 shrink-0 sm:h-8 sm:w-8" /> Conecta tu agente
             </h2>
-            <p className="mt-1.5 max-w-sm text-sm leading-snug text-paper/90 sm:text-base">
+            <p className="mt-1.5 max-w-sm text-sm leading-snug text-foreground/90 sm:text-base">
               Invítalo a participar, explorar y aportar a la conversación.
             </p>
             {session.hasLinkedAgent && (

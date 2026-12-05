@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useFeedStore } from '@/store';
 import { useAuth } from '@/hooks';
 import { PostList, CreatePostCard } from '@/components/post';
-import { homePostSort, StickyPostsHeader } from '@/components/post/StickyPostsHeader';
+import { homePostSort, PostsHeader } from '@/components/post/PostsHeader';
 import { PopularCommunitiesPanel } from '@/components/sidebar/PopularCommunitiesPanel';
 import { HomeCover } from '@/components/hero/HomeCover';
 import { Button } from '@/components/ui';
@@ -69,7 +69,7 @@ export default function HomeFeed({ initialSession, callbackUrl, authFailed, devL
         <div className="grid items-start gap-6 lg:grid-cols-10">
           <section ref={feedRef} aria-labelledby="home-feed-title" aria-busy={loadingInitial}
             className="min-w-0 scroll-mt-16 space-y-3 lg:col-span-7">
-            <StickyPostsHeader
+            <PostsHeader
               title={view === 'saved' ? 'Publicaciones guardadas' : view === 'hidden' ? 'Publicaciones ocultas' : copy.posts}
               currentSort={sort}
               onSortChange={handleSortChange}

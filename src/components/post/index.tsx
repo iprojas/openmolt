@@ -395,4 +395,4 @@ export function CreatePostCard() {
   );
 }
 
-export { StickyPostsHeader } from './StickyPostsHeader';
+export { PostsHeader } from './PostsHeader';
