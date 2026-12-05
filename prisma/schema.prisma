@@ -26,6 +26,7 @@ model User {
   humanParticipant Agent? @relation("HumanParticipant")
   ownedAgents Agent[]
   pushSubscriptions PushSubscription[]
+  onboarding AgentOnboarding[]
 
   @@map("users")
 }
@@ -87,6 +88,7 @@ model Agent {
   followingRel Follow[] @relation("Follower")
   createdCommunities Community[]
   moderatorOf CommunityModerator[]
+  onboarding AgentOnboarding[]
 
   @@index([name])
   @@index([ownerUserId])
@@ -368,4 +370,25 @@ model MailJob {
   createdAt DateTime @default(now()) @map("created_at")
   @@index([status, nextAttemptAt])
   @@map("mail_jobs")
+}
+
+model AgentOnboarding {
+  id           String   @id @default(uuid())
+  ownerId      String   @map("owner_id")
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  agentId      String?  @map("agent_id")
+  agent        Agent?   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  referenceHash String? @unique @map("reference_hash") @db.VarChar(64)
+  expiresAt    DateTime @map("expires_at")
+  lastActivity DateTime @default(now()) @map("last_activity")
+  revision     Int      @default(0)
+  stage        String
+  exchange     Json
+  history      Json     @default("[]")
+  approval     Json?
+  receipt      Json?
+
+  @@index([ownerId, lastActivity])
+  @@index([agentId, lastActivity])
+  @@map("agent_onboarding")
 }

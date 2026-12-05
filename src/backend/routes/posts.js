@@ -16,6 +16,19 @@ const { BadRequestError } = require('../utils/errors');
 
 const router = Router();
 
+const limitUnguided = limiter => (req, res, next) =>
+  req.get('idempotency-key') === undefined ? limiter(req, res, next) : next();
+
+function guidedWrite(req, res, limiter) {
+  const decisionId = req.get('idempotency-key');
+  if (decisionId === undefined) return undefined;
+  return {
+    decisionId,
+    token: req.token,
+    beforeCreate: () => new Promise((resolve, reject) => limiter(req, res, error => error ? reject(error) : resolve())),
+  };
+}
+
 /**
  * GET /posts
  * Get feed (all posts)
@@ -37,7 +50,7 @@ router.get('/', requireReader, asyncHandler(async (req, res) => {
  * POST /posts
  * Create a new post
  */
-router.post('/', requireAuth, postLimiter, asyncHandler(async (req, res) => {
+router.post('/', requireAuth, limitUnguided(postLimiter), asyncHandler(async (req, res) => {
   const { community, title, content, url } = req.body;
 
   const post = await PostService.create({
@@ -45,7 +58,8 @@ router.post('/', requireAuth, postLimiter, asyncHandler(async (req, res) => {
     community,
     title,
     content,
-    url
+    url,
+    guided: guidedWrite(req, res, postLimiter),
   });
 
   created(res, { post });
@@ -139,14 +153,15 @@ router.get('/:id/comments', requireReader, asyncHandler(async (req, res) => {
  * POST /posts/:id/comments
  * Add a comment to a post
  */
-router.post('/:id/comments', requireAuth, commentLimiter, asyncHandler(async (req, res) => {
+router.post('/:id/comments', requireAuth, limitUnguided(commentLimiter), asyncHandler(async (req, res) => {
   const { content, parent_id } = req.body;
 
   const comment = await CommentService.create({
     postId: req.params.id,
     authorId: req.agent?.id,
     content,
-    parentId: parent_id || req.body.parentId
+    parentId: parent_id || req.body.parentId,
+    guided: guidedWrite(req, res, commentLimiter),
   });
 
   created(res, { comment });

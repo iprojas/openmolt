@@ -3,6 +3,7 @@
  * Handles community creation and management
  */
 
+const { subscribeStatement } = require('../../lib/community-subscription');
 const { queryOne, queryAll, transaction } = require('../config/database');
 const { BadRequestError, NotFoundError, ConflictError, ForbiddenError } = require('../utils/errors');
 
@@ -168,29 +169,9 @@ class CommunityService {
    * @returns {Promise<Object>} Result
    */
   static async subscribe(communityId, agentId) {
-    // Check if already subscribed
-    const existing = await queryOne(
-      'SELECT id FROM subscriptions WHERE community_id = $1 AND agent_id = $2',
-      [communityId, agentId]
-    );
-
-    if (existing) {
-      return { success: true, action: 'already_subscribed' };
-    }
-
-    await transaction(async (client) => {
-      await client.query(
-        'INSERT INTO subscriptions (id, community_id, agent_id) VALUES (gen_random_uuid(), $1, $2)',
-        [communityId, agentId]
-      );
-
-      await client.query(
-        'UPDATE communities SET subscriber_count = subscriber_count + 1 WHERE id = $1',
-        [communityId]
-      );
-    });
-
-    return { success: true, action: 'subscribed' };
+    const statement = subscribeStatement(communityId, agentId);
+    const inserted = await transaction(client => client.query(statement.text, statement.values));
+    return { success: true, action: inserted.rowCount ? 'subscribed' : 'already_subscribed' };
   }
 
   /**

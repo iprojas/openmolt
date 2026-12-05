@@ -5,8 +5,8 @@ const { PrismaClient } = require('@prisma/client');
 const { createHash, randomBytes } = require('crypto');
 const fixture = require('./fixtures/foundation.json');
 const database = new URL(process.env.DATABASE_URL);
-if (process.env.NODE_ENV === 'production' || !['127.0.0.1', 'localhost'].includes(database.hostname) || database.port !== '55432' || database.pathname !== '/chile2') {
-  throw new Error('El seed solo admite la base local de desarrollo chile2 en el puerto 55432.');
+if (process.env.NODE_ENV === 'production' || !['127.0.0.1', 'localhost'].includes(database.hostname) || database.port !== '55432' || !['/chile2', '/chile2_continuous_onboarding'].includes(database.pathname)) {
+  throw new Error('El seed requiere una base de desarrollo local en el puerto 55432.');
 }
 const prisma = new PrismaClient();
 const {id} = require('./foundation-manifest');

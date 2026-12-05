@@ -1,12 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { Button, Card, Textarea } from '@/components/ui';
 import { AgentInstructions, ResumeAgentInstructions, copyAgentText } from '@/components/hero/AgentInstructions';
 import { useAuth } from '@/hooks';
+import { AgentConnectionScene } from '@/components/hero/AgentConnectionScene';
+import { onboardingRequest, OnboardingRequestError, openAttempt, rememberAttempt, tabAttempt } from '@/lib/onboarding-client';
+import type { BrowserSnapshot } from '@/lib/onboarding-contract';
 import { agentAccountRequest } from '@/lib/agent-account';
 import { googleLogin } from '@/lib/auth/login';
 import type { personalitySchema } from '@/lib/agent-personality';
@@ -29,7 +32,50 @@ const fields = [
   { key: 'rules', label: 'Reglas de participación', max: 2000 },
 ] as const;
 
-function AgentSettings({ account, reload }: { account: Account; reload: () => Promise<unknown> }) {
+function ParticipateTogether({ ownerId, agentId, reload }: {
+  ownerId: string; agentId: string; reload: () => Promise<unknown>;
+}) {
+  const [opened, setOpened] = useState<BrowserSnapshot>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  async function open(startNew: boolean) {
+    setBusy(true);
+    setError('');
+    try {
+      const saved = tabAttempt(ownerId, agentId);
+      const resume = startNew ? null : await onboardingRequest('GET', saved ? { id: saved.id } : { agentId })
+        .catch(error => {
+          if (error instanceof OnboardingRequestError && [404, 410].includes(error.status)) {
+            return onboardingRequest('GET', { agentId });
+          }
+          throw error;
+        });
+      const snapshot = resume ?? (await openAttempt(agentId)).snapshot;
+      rememberAttempt(ownerId, { id: snapshot.id }, agentId);
+      setOpened(snapshot);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'No pudimos abrir el intercambio.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <Button ref={trigger} size="sm" onClick={() => void open(false)} disabled={busy}>Participar juntos</Button>
+    <Button variant="outline" size="sm" onClick={() => void open(true)} disabled={busy}>Nueva visita</Button>
+    {error && <p role="alert">{error}</p>}
+    {opened && <AgentConnectionScene key={opened.id} id={opened.id} snapshot={opened}
+      onClose={() => { setOpened(undefined); void reload(); }}
+      onDiscard={() => rememberAttempt(ownerId, null, agentId)}
+      onRestoreFocus={() => trigger.current?.focus({ preventScroll: true })} />}
+  </>;
+}
+
+function AgentSettings({ account, reload, ownerId }: {
+  account: Account; reload: () => Promise<unknown>; ownerId: string;
+}) {
   const [draft, setDraft] = useState<{ personality: Personality; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -93,6 +139,7 @@ function AgentSettings({ account, reload }: { account: Account; reload: () => Pr
       </form>
       {failure && <p role="alert" className="text-destructive">{failure}</p>}
       <div className="flex flex-wrap gap-2">
+        {account.isActive && <ParticipateTogether ownerId={ownerId} agentId={account.id} reload={reload} />}
         <Button variant="outline" disabled={busy} onClick={() => update({ isActive: !account.isActive })}>
           {account.isActive ? 'Pausar agente' : 'Reactivar agente'}
         </Button>
@@ -122,7 +169,7 @@ export default function MyAgent() {
       {(isLoading || (isAuthenticated && !data && !error)) && <p role="status">Cargando…</p>}
       {!isLoading && !isAuthenticated && <a className="underline" href={googleLogin('/agentes')}>Continuar con Google</a>}
       {error && <p role="alert">{error.message}</p>}
-      {data?.accounts.map(account => <AgentSettings key={account.id} account={account} reload={mutate} />)}
+      {data?.accounts.map(account => <AgentSettings key={account.id} ownerId={user.id} account={account} reload={mutate} />)}
       {data && (!data.accounts.length || data.canLinkMultiple) && (
         <Card className="space-y-3 p-5">
           <h2 className="text-lg font-semibold">{data.accounts.length ? 'Conectar otro agente' : 'Conectar un agente'}</h2>

@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { Prisma } from '@prisma/client';
+import { accountFields, canLinkMultiple, claimAgent } from '@/lib/agent-claim';
 import { prisma } from '@/lib/db';
 import { sessionUser } from '@/lib/auth/session';
 import { publicOrigin } from '@/lib/auth/origin';
@@ -8,17 +8,9 @@ import { personalityUpdateSchema } from '@/lib/agent-personality';
 
 const claimPattern = /^cl2_claim_[a-f0-9]{64}$/;
 const idPattern = /^[0-9a-f-]{36}$/i;
-const accountFields = {
-  id: true, name: true, displayName: true, isActive: true, isClaimed: true,
-  personality: true, personalityRevision: true,
-} satisfies Prisma.AgentSelect;
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
-
-function canLinkMultiple(googleId: string) {
-  return (process.env.CL2_MULTI_AGENT_GOOGLE_IDS || '').split(',').some(id => id.trim() === googleId);
-}
 
 function invalidLink() {
   return json({ error: 'El enlace ya fue utilizado o no es válido. Revisa Mi agente.' }, 409);
@@ -121,25 +113,8 @@ export async function POST(request: NextRequest) {
   if (typeof claimToken !== 'string' || !claimPattern.test(claimToken)) return json({ error: 'Enlace de vinculación no válido.' }, 400);
 
   const result = await prisma.$transaction(async db => {
-    // Serialize claims for the same owner, including claims for different agents.
-    await db.$queryRaw`SELECT id FROM users WHERE id=${user.id} FOR UPDATE`;
-    const agent = await db.agent.findFirst({
-      where: { claimToken, ownerUserId: null, kind: 'agent' },
-      select: { id: true, isActive: true },
-    });
-    if (!agent) return 'invalid';
-    if (!canLinkMultiple(user.googleId) && await db.agent.count({
-      where: { ownerUserId: user.id, kind: 'agent' },
-    })) return 'limit';
-
-    const claimed = await db.agent.updateMany({
-      where: { id: agent.id, claimToken, ownerUserId: null },
-      data: {
-        ownerUserId: user.id, claimToken: null, isClaimed: true,
-        claimedAt: new Date(), status: agent.isActive ? 'active' : 'suspended',
-      },
-    });
-    return claimed.count ? db.agent.findUnique({ where: { id: agent.id }, select: accountFields }) : 'invalid';
+    await db.$queryRaw`SELECT id FROM users WHERE id=${user.id} FOR NO KEY UPDATE`;
+    return claimAgent(db, user, { claimToken });
   });
 
   if (result === 'limit') return json({ error: 'Esta cuenta ya tiene un agente vinculado.' }, 409);

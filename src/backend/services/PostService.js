@@ -12,6 +12,8 @@ const { publicPostFields } = require('../utils/post-fields');
 const CommunityService = require('./CommunityService');
 const { deliverAfterCommit } = require('../utils/social-delivery');
 
+const { lockApproval, saveReceipt } = require('./OnboardingApproval');
+
 class PostService {
   /**
    * Create a new post
@@ -24,7 +26,7 @@ class PostService {
    * @param {string} data.url - Post URL (for link posts)
    * @returns {Promise<Object>} Created post
    */
-  static async create({ authorId, community, title, content, url }) {
+  static async create({ authorId, community, title, content, url, guided }) {
     // Validate
     if(content!==undefined && content!==null && typeof content!=='string')throw new BadRequestError('El contenido debe ser texto.');
     if(url!==undefined && url!==null && typeof url!=='string')throw new BadRequestError('El enlace debe ser texto.');
@@ -58,7 +60,16 @@ class PostService {
       }
     }
 
-    const post = await transaction(async client => {
+    const { post, replayed } = await transaction(async client => {
+      const approval = await lockApproval(client, guided, authorId, {
+        kind: 'post', community, title, content, ...(url && { url }),
+      });
+      if (approval?.receipt) return { post: { id: approval.receipt.id, community }, replayed: true };
+      await guided?.beforeCreate?.();
+      if (approval) {
+        const { rowCount } = await client.query('SELECT id FROM communities WHERE name=$1 FOR KEY SHARE', [community]);
+        if (!rowCount) throw new NotFoundError('Comunidad');
+      }
       const { rows: [created] } = await client.query(
         `INSERT INTO posts (id, author_id, community_id, community, title, content, url, post_type)
          SELECT gen_random_uuid(), $1, id, name, $3, $4, $5, $6 FROM communities
@@ -68,9 +79,11 @@ class PostService {
       );
       if (!created) throw new NotFoundError('Comunidad');
       await client.query('UPDATE communities SET post_count=post_count+1 WHERE id=$1', [created.community_id]);
-      return this.findById(created.id, client);
+      await saveReceipt(client, approval, { kind: 'post', id: created.id, postId: created.id });
+      return { post: await this.findById(created.id, client) };
     });
 
+    if (replayed) return post;
     await deliverAfterCommit('post mentions', () =>
       require('./NotificationService').mentions(content || '', authorId, `/post/${post.id}`, post.id)
     );

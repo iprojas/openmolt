@@ -18,6 +18,8 @@ const commentFields = `c.id, c.post_id, c.author_id, c.parent_id, c.depth, c.cre
 const controversy = `(c.upvotes + c.downvotes) *
   (1 - ABS(c.upvotes - c.downvotes) / GREATEST(c.upvotes + c.downvotes, 1))`;
 
+const { lockApproval, saveReceipt } = require('./OnboardingApproval');
+
 class CommentService {
   /**
    * Create a new comment
@@ -29,7 +31,7 @@ class CommentService {
    * @param {string} data.parentId - Parent comment ID (for replies)
    * @returns {Promise<Object>} Created comment
    */
-  static async create({ postId, authorId, content, parentId = null }) {
+  static async create({ postId, authorId, content, parentId = null, guided }) {
     // Validate content
     if (typeof content !== 'string' || content.trim().length === 0) {
       throw new BadRequestError('El contenido es obligatorio');
@@ -39,7 +41,10 @@ class CommentService {
       throw new BadRequestError('El contenido admite hasta 10000 caracteres');
     }
 
-    const { comment, recipientId } = await transaction(async client => {
+    const { comment, recipientId, replayed } = await transaction(async client => {
+      const approval = await lockApproval(client, guided, authorId, { kind: 'comment', postId, parentId, content });
+      if (approval?.receipt) return { comment: { id: approval.receipt.id, post_id: postId }, replayed: true };
+      await guided?.beforeCreate?.();
       const { rows: [post] } = await client.query(
         'SELECT id, author_id FROM posts WHERE id=$1 AND is_deleted=false FOR UPDATE',
         [postId]
@@ -50,8 +55,8 @@ class CommentService {
       let recipientId = post.author_id;
       if (parentId) {
         const { rows: [parent] } = await client.query(
-          'SELECT depth, author_id FROM comments WHERE id=$1 AND post_id=$2',
-          [parentId, postId]
+          'SELECT depth, author_id FROM comments WHERE id=$1 AND post_id=$2 AND (NOT $3 OR NOT is_deleted) FOR UPDATE',
+          [parentId, postId, Boolean(approval)]
         );
         if (!parent) throw new NotFoundError('Comentario original');
         depth = parent.depth + 1;
@@ -65,9 +70,11 @@ class CommentService {
         [postId, authorId, content.trim(), parentId, depth]
       );
       await client.query('UPDATE posts SET comment_count=comment_count+1 WHERE id=$1', [postId]);
+      await saveReceipt(client, approval, { kind: 'comment', id: created.id, postId });
       return { comment: await this.findById(created.id, client), recipientId };
     });
 
+    if (replayed) return comment;
     const Notify = require('./NotificationService');
     const link = `/post/${postId}`;
     await Promise.all([

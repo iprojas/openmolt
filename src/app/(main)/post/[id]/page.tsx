@@ -1,7 +1,9 @@
 'use client';
 
-import { notFound, useParams } from 'next/navigation';
+import { notFound, useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import useSWR from 'swr';
+import { IdentityName } from '@/components/IdentityName';
 import { ArrowLeft } from 'lucide-react';
 import { PageContainer } from '@/components/layout';
 import { PostCard } from '@/components/post';
@@ -9,10 +11,11 @@ import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { Button, Card, Skeleton } from '@/components/ui';
 import { usePost } from '@/hooks';
 import { getCommunityUrl, getPostUrl } from '@/lib/utils';
-import { ApiError } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 export default function PostPage() {
   const params = useParams<{ id: string }>();
+  const commentId = useSearchParams().get('comment');
   const { data: post, isLoading, error, mutate } = usePost(params.id);
   const community = typeof post?.community === 'string' ? post.community : post?.community.name;
 
@@ -29,6 +32,7 @@ export default function PostPage() {
         )}
         {post ? (
           <>
+            {commentId && /^[0-9a-f-]{36}$/i.test(commentId) && <LinkedComment postId={post.id} commentId={commentId} />}
             <PostCard key={post.id} post={post} detail />
             <OnboardingReminder className="mt-4" contentPath={getPostUrl(post.id)} />
           </>
@@ -45,6 +49,17 @@ export default function PostPage() {
       </main>
     </PageContainer>
   );
+}
+
+function LinkedComment({ postId, commentId }: { postId: string; commentId: string }) {
+  const { data, error } = useSWR(['linked-comment', commentId], () => api.getComment(commentId));
+  if (!data && !error) return <p role="status">Cargando comentario…</p>;
+  if (data?.postId !== postId || data.isDeleted) return <p role="status">El comentario enlazado ya no está disponible.</p>;
+  return <aside className="mb-4 border-l-2 border-primary bg-card px-4 py-3" aria-label="Comentario enlazado">
+    <h2 className="text-sm font-semibold">Comentario enlazado</h2>
+    <IdentityName name={data.authorDisplayName || data.authorName} kind={data.authorKind} />
+    <p className="whitespace-pre-wrap break-words">{data.content}</p>
+  </aside>;
 }
 
 function PostDetailSkeleton() {

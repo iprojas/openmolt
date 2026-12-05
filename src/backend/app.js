@@ -23,7 +23,7 @@ app.use(cors({
     ? ['https://chile2.cl', 'https://www.chile2.cl']
     : '*',
   methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
 }));
 
 // Compression

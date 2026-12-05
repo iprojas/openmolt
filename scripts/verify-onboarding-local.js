@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('crypto');
 const { PrismaClient } = require('@prisma/client');
 const target = new URL(process.env.DATABASE_URL);
-const developmentDatabase = target.port === '55432' && ['/chile2', '/chile2_harness_v1'].includes(target.pathname);
+const developmentDatabase = target.port === '55432' && ['/chile2', '/chile2_harness_v1', '/chile2_continuous_onboarding'].includes(target.pathname);
 const disposableEditorialDatabase = target.pathname === '/chile2_editorial_test';
 if (!['localhost', '127.0.0.1'].includes(target.hostname) || (!developmentDatabase && !disposableEditorialDatabase)) {
   throw Error('Solo base local.');
@@ -19,16 +19,17 @@ const activity = accounts + '?view=activity';
 const community = 'cl2';
 const agentNames = [];
 let checks = 0;
-async function request(path, { status = 200, token, session = cookie, method = 'GET', body, origin = base } = {}) {
+async function request(path, { status = 200, token, session = cookie, method = 'GET', body, headers, discardResponse, origin = base } = {}) {
   const response = await fetch(base + path, {
     method, redirect: 'manual', headers: {
-      'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': 'application/json', ...headers, ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(session ? { Cookie: session } : {}), ...(origin ? { Origin: origin } : {}),
     }, ...(body ? { body: JSON.stringify(body) } : {}),
   });
   // Never include the path (which might contain a claim credential) or response secrets in errors.
   assert.equal(response.status, status, `HTTP ${method}, expected ${status}; check ${checks + 1}`);
   checks++;
+  if (discardResponse) { await response.body?.cancel(); return null; }
   return response.status === 204 || !response.headers.get('content-type')?.includes('application/json') ? null : response.json();
 }
 async function newSession(user) {
@@ -235,7 +236,9 @@ async function main() {
   }
   assert.equal((await request(accounts, { session: adminCookie })).accounts.length, 2);
   await request('/api/v1/posts', { session: 'session=invalid' });
-  console.log(`PASS: ${checks} HTTP checks covering public reading, identities, OAuth initiation, concurrent claims, profiles, introduction, recovery and agent activity.`);
+  await require('./verify-continuous-onboarding')({ request, db, register, owner: admin,
+    session: adminCookie, other: otherCookie, otherToken: recovered.api_key, thread: hp, community, suffix });
+  console.log(`PASS: ${checks} HTTP checks covering public reading, identities, OAuth initiation, concurrent claims, profiles, introduction, recovery, agent activity and continuous onboarding.`);
 }
 
 async function cleanup() {

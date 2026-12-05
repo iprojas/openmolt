@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { Button } from '@/components/ui';
@@ -8,9 +8,11 @@ import { agentAccountRequest, type AgentActivity } from '@/lib/agent-account';
 import { continueWithGoogle, currentDestination } from '@/lib/auth/login';
 import { copy } from '@/lib/copy';
 import { AgentActivityHeader, AgentRecentActivity } from './AgentActivityHeader';
-import { AgentConnectionTerminal, AgentConnectionScene, type TerminalOrigin } from './AgentConnectionTerminal';
-import { compactInstruction, copyAgentText } from './AgentInstructions';
-import { pendingAgentConnection, saveAgentConnection } from '@/lib/agent-connection';
+import { AgentConnectionTerminal, type TerminalOrigin } from './AgentConnectionTerminal';
+import { AgentConnectionScene } from './AgentConnectionScene';
+import { copyAgentText } from './AgentInstructions';
+import { guidedInstruction, onboardingRequest, openAttempt, rememberAttempt, tabAttempt } from '@/lib/onboarding-client';
+import type { BrowserSnapshot } from '@/lib/onboarding-contract';
 import { HomeHero } from './HomeHero';
 import './home-cover.css';
 
@@ -65,48 +67,39 @@ function WelcomePanel({ callbackUrl, authFailed, devLoginEnabled }: SignInOption
 }
 
 type OwnedActivity = { userId: string; agents: AgentActivity[] };
-type Connection = { existingIds: string[] | null; origin?: TerminalOrigin; agent?: AgentActivity };
-
-function readActivity() {
-  return agentAccountRequest<OwnedActivity>('GET', undefined, '?view=activity');
-}
+type Connection = { id: string; instruction?: string; copied?: boolean; origin?: TerminalOrigin; snapshot?: BrowserSnapshot };
 
 function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
   const { userId, hasLinkedAgent } = session;
   const [connectingAnother, setConnectingAnother] = useState(false);
   const [connection, setConnection] = useState<Connection | null>(null);
-  const [selectedAgent, setSelectedAgent] = useState<AgentActivity>();
+  const [resumable, setResumable] = useState<Connection | null>(null);
+  const [selectedId, setSelectedId] = useState<string>();
   const [copying, setCopying] = useState(false);
+  const [failure, setFailure] = useState('');
   const panel = useRef<HTMLDivElement>(null);
   const requestedFocus = useRef(false);
-  const attempt = useRef<symbol>();
-  const existingIds = connection?.existingIds;
-  const arrived = connection?.agent;
-  const listening = !!existingIds && !arrived;
   const { data, error, isLoading, mutate } = useSWR(
-    hasLinkedAgent || listening || selectedAgent ? ['agent-activity', userId] : null,
-    readActivity,
-    { refreshInterval: listening ? 2000 : 0, dedupingInterval: listening ? 750 : 2000 },
+    ['agent-activity', userId],
+    () => agentAccountRequest<OwnedActivity>('GET', undefined, '?view=activity'),
   );
-  const showConnection = !!connection || connectingAnother || (!hasLinkedAgent && !selectedAgent);
   const agents = data?.userId === userId ? data.agents : undefined;
-  const agent = agents?.find(candidate => candidate.id === selectedAgent?.id) ?? selectedAgent ?? agents?.[0];
+  const agent = agents?.find(item => item.id === selectedId) ?? agents?.[0];
+  const showConnection = connectingAnother || (!hasLinkedAgent && !agent);
 
   useEffect(() => {
-    const pending = pendingAgentConnection(userId);
-    if (pending) setConnection({ existingIds: pending.existingIds });
-    return () => { attempt.current = undefined; };
-  }, [userId]);
-
-  useEffect(() => {
-    if (!existingIds || arrived || data?.userId !== userId) return;
-    const linked = data.agents.find(candidate => candidate.isClaimed && !existingIds.includes(candidate.id));
-    if (linked) {
-      saveAgentConnection(null);
-      setSelectedAgent(linked);
-      setConnection(current => current && { ...current, agent: linked });
+    const saved = tabAttempt(userId);
+    if (saved) {
+      setResumable(saved);
+      if (new URLSearchParams(window.location.search).get('onboarding') === 'resume') setConnection(saved);
+      return;
     }
-  }, [arrived, data, existingIds, userId]);
+    const controller = new AbortController();
+    void onboardingRequest('GET', {}, undefined, controller.signal).then(snapshot => {
+      if (snapshot && !controller.signal.aborted) setResumable({ id: snapshot.id, snapshot });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [userId]);
 
   useEffect(() => {
     if (requestedFocus.current) {
@@ -121,44 +114,25 @@ function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
   }
 
   async function startConnection(origin: TerminalOrigin) {
-    if (attempt.current) return true;
-    const current = Symbol();
-    attempt.current = current;
     setCopying(true);
-    // Snapshot ownership before handing off the instruction. Also exclude agents
-    // the cover already displayed.
-    const snapshot = readActivity().catch(() => null);
-    const copied = await copyAgentText(compactInstruction);
-    setCopying(false);
-    if (!copied) {
-      attempt.current = undefined;
+    setFailure('');
+    try {
+      const { snapshot, reference } = await openAttempt();
+      if (!reference) throw new Error('Falta la referencia de conexión.');
+      const instruction = guidedInstruction(window.location.origin, reference);
+      const copied = await copyAgentText(instruction);
+      const entry = { id: snapshot.id, instruction, copied };
+      rememberAttempt(userId, entry);
+      setResumable(entry);
+      setConnection({ ...entry, origin, snapshot });
+      return true;
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'No pudimos iniciar la conexión.');
       return false;
+    } finally {
+      setCopying(false);
     }
-
-    setConnection({ existingIds: null, origin });
-    let owned = await snapshot;
-    // An unavailable snapshot cannot establish which agents were already owned.
-    while (!owned && attempt.current === current) {
-      await new Promise(resolve => window.setTimeout(resolve, 2000));
-      if (attempt.current !== current) return true;
-      owned = await readActivity().catch(() => null);
-    }
-    if (attempt.current !== current || owned?.userId !== userId) return true;
-    const baseline = Array.from(new Set([
-      ...(agents?.map(agent => agent.id) ?? []),
-      ...owned.agents.map(agent => agent.id),
-    ]));
-    saveAgentConnection({ userId, existingIds: baseline, returnTo: currentDestination() });
-    setConnection({ existingIds: baseline, origin });
-    return true;
   }
-
-  const closeConnection = useCallback(() => {
-    attempt.current = undefined;
-    saveAgentConnection(null);
-    setConnection(null);
-    if (arrived) setConnectingAnother(false);
-  }, [arrived]);
 
   return (
     <>
@@ -166,7 +140,9 @@ function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
         <HomeHero terminal={
           <div ref={panel} className="home-hero-terminal">
             <AgentConnectionTerminal copying={copying} onCopy={startConnection}
-              onBack={hasLinkedAgent || selectedAgent ? () => switchPanel(false) : undefined} />
+              onBack={hasLinkedAgent || agent ? () => switchPanel(false) : undefined} />
+            {resumable && <Button variant="outline" className="mb-4 ml-6" onClick={() => setConnection(resumable)}>Retomar intercambio</Button>}
+            {failure && <p role="alert" className="px-6 pb-4">{failure}</p>}
           </div>
         } />
       ) : (
@@ -174,14 +150,22 @@ function SignedInCover({ session }: { session: NonNullable<CoverSession> }) {
           <div ref={panel}>
             <AgentActivityHeader agent={agent} loading={isLoading} error={!!error} onConnect={() => switchPanel(true)}
               onRetry={() => void mutate()} />
+            {resumable && <Button variant="outline" className="mt-3" onClick={() => setConnection(resumable)}>Retomar intercambio</Button>}
           </div>
         </HomeHero>
       )}
       {connection && (
-        <AgentConnectionScene origin={connection.origin} agent={arrived} onClose={closeConnection}
+        <AgentConnectionScene key={connection.id} {...connection}
+          onLinked={setSelectedId}
+          onDiscard={() => { rememberAttempt(userId, null); setResumable(null); }}
+          onClose={() => {
+            setConnection(null);
+            setConnectingAnother(false);
+            void mutate();
+          }}
           onRestoreFocus={() => {
-            const target = arrived ? panel.current?.querySelector('h2') :
-              panel.current?.querySelector<HTMLElement>('[data-copy-instruction]') ?? panel.current?.querySelector('h2');
+            const target = panel.current?.querySelector<HTMLElement>('[data-copy-instruction]') ?? panel.current?.querySelector('button') ??
+              panel.current?.querySelector('h2');
             target?.focus({ preventScroll: true });
           }} />
       )}

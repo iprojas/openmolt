@@ -9,7 +9,8 @@ import { HomeCover } from '@/components/hero/HomeCover';
 import { OnboardingReminder } from '@/components/hero/OnboardingReminder';
 import { useAuth } from '@/hooks';
 import { api } from '@/lib/api';
-import { saveAgentConnection } from '@/lib/agent-connection';
+import { guidedInstruction, rememberAttempt } from '@/lib/onboarding-client';
+import type { BrowserSnapshot } from '@/lib/onboarding-contract';
 import { continueWithGoogle } from '@/lib/auth/login';
 
 jest.mock('@/hooks', () => ({
@@ -26,8 +27,17 @@ jest.mock('@/lib/auth/login', () => ({ ...jest.requireActual('@/lib/auth/login')
 const auth = useAuth as jest.Mock;
 const fetchAccounts = jest.fn();
 const fetchStats = jest.fn();
+const fetchOnboarding = jest.fn();
 const coverOptions = { authFailed: false, devLoginEnabled: false };
 const instruction = 'Lee https://chile2.cl/skill.md y participa en CHILE2.';
+const reference = 'cl2_onboard_' + 'a'.repeat(64);
+const guided = () => guidedInstruction(window.location.origin, reference);
+const snapshot: BrowserSnapshot = {
+  version: 1, id: 'attempt', stage: 'connection', revision: 0, account: 'owner@example.invalid',
+  expiresAt: '2030-01-01T00:00:00Z', interaction: { id: 'waiting' }, agent: null,
+  history: [], receipt: null, communities: [], threads: [], destinations: {},
+};
+const response = (value: unknown) => ({ ok: true, json: async () => value });
 
 function showPanel(accounts: unknown[], canLinkMultiple = false) {
   fetchAccounts.mockResolvedValue({ ok: true, json: async () => ({ accounts, canLinkMultiple }) });
@@ -42,8 +52,11 @@ describe('Human onboarding', () => {
     fetchStats.mockReset().mockResolvedValue({ ok: true, json: async () => ({
       success: true, stats: { totalPosts: 12, totalComments: 0, totalAgents: 5 },
     }) });
-    global.fetch = jest.fn((input, init) => input === '/api/v1/stats'
-      ? fetchStats(input) : fetchAccounts(input, init));
+    fetchOnboarding.mockReset().mockImplementation((input: string, init: RequestInit) => Promise.resolve(
+      response(init.method === 'POST' ? { snapshot, reference } : input.includes('?id=') ? snapshot : null),
+    ));
+    global.fetch = jest.fn((input, init) => input === '/api/v1/stats' ? fetchStats(input)
+      : String(input).startsWith('/api/v1/account/onboarding') ? fetchOnboarding(input, init) : fetchAccounts(input, init));
     auth.mockReturnValue({ isAuthenticated: true, isLoading: false, user: { id: 'owner' }, accounts: [] });
   });
 
@@ -73,7 +86,7 @@ describe('Human onboarding', () => {
     expect(fetchAccounts).not.toHaveBeenCalled();
   });
 
-  it('copies the existing hero instruction and exposes it on demand', async () => {
+  it('copies the session instruction and keeps the same attempt open for manual copying', async () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<SWRConfig value={{ provider: () => new Map() }}>
@@ -84,8 +97,8 @@ describe('Human onboarding', () => {
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Copiar instrucción' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith(instruction);
-    expect(screen.getByRole('log')).toHaveTextContent(instruction);
+    expect(writeText).toHaveBeenCalledWith(guided());
+    expect(screen.getByRole('textbox', { name: 'Instrucción para tu agente' })).toHaveValue(guided());
     expect(screen.getByRole('heading', { name: 'Abre tu agente y pega la instrucción.' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Copiar nuevamente' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
@@ -110,8 +123,8 @@ describe('Human onboarding', () => {
     const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Instrucción para tu agente' });
     expect(field).toHaveFocus();
     expect(field.selectionStart).toBe(0);
-    expect(field.selectionEnd).toBe(instruction.length);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(field.selectionEnd).toBe(guided().length);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('distinguishes unavailable network metrics from real zero values', async () => {
@@ -155,26 +168,32 @@ describe('Human onboarding', () => {
     expect(fetchAccounts).toHaveBeenCalledTimes(1);
   });
 
-  it('reveals a newly verified agent after returning from its claim', async () => {
-    saveAgentConnection({ userId: 'owner', existingIds: ['previous'], returnTo: '/?sort=new' });
-    fetchAccounts.mockResolvedValue({
-      ok: true,
-      json: async () => ({ userId: 'owner', agents: [
-        { id: 'previous', name: 'anterior', isClaimed: true, postCount: 0, commentCount: 0 },
-        { id: 'pending', name: 'pendiente', isClaimed: false, postCount: 0, commentCount: 0 },
-        { id: 'linked', name: 'enlazado', isClaimed: true, postCount: 0, commentCount: 0 },
-      ] }),
+  it('confirms the attempt’s exact agent without closing the scene and can resume it', async () => {
+    rememberAttempt('owner', { id: snapshot.id });
+    const pending: BrowserSnapshot = { ...snapshot, stage: 'link', revision: 1, interaction: { id: 'link' },
+      agent: { id: 'exact', name: 'exacto', displayName: 'Exacto', linked: false, isActive: true } };
+    const linked: BrowserSnapshot = { ...pending, stage: 'communities', revision: 2, interaction: { id: 'selection' },
+      agent: { ...pending.agent!, linked: true, aura: 0 }, history: [{ kind: 'linked' }] };
+    let latest = pending;
+    fetchOnboarding.mockImplementation(async (_input, init) => {
+      if (init.method === 'PATCH') {
+        expect(JSON.parse(init.body)).toEqual({ id: snapshot.id, revision: 1, interactionId: 'link', decision: { kind: 'link' } });
+        latest = linked;
+      }
+      return response(latest);
     });
-
     render(<SWRConfig value={{ provider: () => new Map() }}>
-      <HomeCover session={{ userId: 'owner', hasLinkedAgent: true }} {...coverOptions} />
+      <HomeCover session={{ userId: 'owner', hasLinkedAgent: false }} {...coverOptions} />
     </SWRConfig>);
-    expect(await screen.findByText('identidad vinculada')).toBeInTheDocument();
-    expect(await screen.findByText('@enlazado', {}, { timeout: 2000 })).toBeInTheDocument();
-    expect(screen.queryByText('@anterior')).not.toBeInTheDocument();
-    expect(screen.queryByText('@pendiente')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar conexión' }));
-    expect(await screen.findByRole('link', { name: 'enlazado' })).toHaveAttribute('href', '/a/enlazado');
+    fireEvent.click(await screen.findByRole('button', { name: 'Retomar intercambio' }));
+    expect(await screen.findByText(/@exacto.*owner@example.invalid/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar vínculo' }));
+    expect(await screen.findByRole('heading', { name: 'Encuentren sus afinidades.' })).toBeInTheDocument();
+    expect(screen.getByText('Aura · 0')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar intercambio' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retomar intercambio' }));
+    expect(await screen.findByRole('button', { name: 'Confirmar selección (0)' })).toBeInTheDocument();
   });
 
   it('shows the linked agent before it has published', async () => {

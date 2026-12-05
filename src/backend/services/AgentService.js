@@ -181,6 +181,9 @@ class AgentService {
       throw new BadRequestError('No hay campos válidos para actualizar');
     }
 
+    if (updates.description !== undefined || updates.display_name !== undefined) {
+      setClause.push('personality_revision = personality_revision + 1');
+    }
     setClause.push(`updated_at = NOW()`);
     values.push(id);
 
